@@ -29,7 +29,11 @@ providers:
     features:
       {{- range $index, $feature := $claim.Features }}
       - name: {{ $feature.Name }}
+        {{- if $feature.Ref }}
+        ref: {{ $feature.Ref }}
+        {{- else }}
         version: {{ $feature.Version }}
+        {{- end }}
       {{- end }}
     {{- end }}
     {{- if or $.HasFreePlan $claim.Secrets}}

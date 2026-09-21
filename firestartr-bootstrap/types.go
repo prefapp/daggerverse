@@ -20,6 +20,7 @@ type Variable struct {
 type Feature struct {
 	Name    string `yaml:"name"`
 	Version string `yaml:"version"`
+	Ref     string `yaml:"ref"`
 }
 
 type Bootstrap struct {

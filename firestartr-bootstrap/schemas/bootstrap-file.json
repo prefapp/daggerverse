@@ -153,6 +153,9 @@
                   "name": {
                     "type": "string"
                   },
+                  "ref": {
+                    "type": "string"
+                  },
                   "version": {
                     "type": "string"
                   }

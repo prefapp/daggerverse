@@ -105,6 +105,9 @@ components:
     features:
       - name: claims_repo
         version: latest  # You can omit this field to use the latest avaliable version
+      # You can also pin a feature to a specific ref instead of a release version:
+      #   - name: claims_repo
+      #     ref: claims_repo-v2
     secrets:
       - name: FS_IMPORT_PEM_FILE
         value: "ref:secretsclaim:firestartr-secrets:fs-import-pem"
@@ -173,7 +176,8 @@ Each component represents a repository that will be created in the organization.
 - `description`: description of the repository.
 - `repoName`: name of the repository. If not specified, it will be the same as `name`.
 - `defaultBranch`: default branch name for the repository (usually `main` or `master`).
-- `features`: list of features that will be installed in the repository. Each feature must have a `name` and, optionally, a `version`. If `version` is omitted or equals `latest`, the latest avaliable version for the feature will be used. The complete list of available features can be found in the [here](https://github.com/prefapp/features/blob/0e4e2ddac1b9afa83dc207a23d4abe8123e19ade/.release-please-manifest.json) (when setting a feature name from that list, omit the `packages/` prefix, i.e. `name: tech_docs` instead of `name: packages/tech_docs`).
+ - `features`: list of features that will be installed in the repository. Each feature must have a `name` and, optionally, a `version` or a `ref`.
+   If `version` is omitted or equals `latest`, the latest avaliable version for the feature will be used. If `ref` is provided the bootstrap will use the provided ref directly and will not attempt to resolve versions for that feature. The complete list of available features can be found in the [here](https://github.com/prefapp/features/blob/0e4e2ddac1b9afa83dc207a23d4abe8123e19ade/.release-please-manifest.json) (when setting a feature name from that list, omit the `packages/` prefix, i.e. `name: tech_docs` instead of `name: packages/tech_docs`).
 - `secrets`: (optional) list of secrets that will be created in the repository. Each secret must have a `name` and a `value`. `name` will be the name of the secret in the repository, and `value` should be a reference to a secret in the [`SecretsClaim`](https://github.com/prefapp/daggerverse/blob/main/firestartr-bootstrap/templates/initial_claims.tmpl#L60-L77) (the link provided goes to the `main` branch version of the template file. Please select the appropriate version if needed). The format for referencing a secret from that file is: `ref:secretsclaim:firestartr-secrets:<secretName>`
 - `variables`: (optional) list of variables that will be created in the repository. Each variable must have a `name` and a `value`. `name` will be the name of the variable in the repository, and `value` should be a reference to a secret in the [`SecretsClaim`](https://github.com/prefapp/daggerverse/blob/main/firestartr-bootstrap/templates/initial_claims.tmpl#L60-L77) (the link provided goes to the `main` branch version of the template file. Please select the appropriate version if needed). The format for referencing a secret from that file is: `ref:secretsclaim:firestartr-secrets:<secretName>`
 - `labels`: (optional) list of labels that will be created in the repository. In this case, used to create the `plan` label needed for the workflows of the `state_infra` feature to work.
