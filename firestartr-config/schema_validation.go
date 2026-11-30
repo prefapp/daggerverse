@@ -29,10 +29,6 @@ import (
 const (
 	DefaultSchemaVersion = "v3.2.0"
 
-	// DefaultSchemaBaseURL is the #506-specified docs-repository raw schema base.
-	// Schemas are resolved as <base>/<schemaVersion>/<contract>.schema.json.
-	DefaultSchemaBaseURL = "https://raw.githubusercontent.com/firestartr-pro/docs/refs/heads/main/site/raw/core/dot-firestartr"
-
 	// DefaultSchemaPackage is the npm package that publishes dot-firestartr schemas.
 	DefaultSchemaPackage = "@firestartr/firestartr-claims_schemas"
 	// DefaultSchemaRegistry is the default npm registry base URL.
@@ -108,10 +104,7 @@ func newSchemaProvider(version, base string, dir *dagger.Directory) (*schemaProv
 
 	base = strings.TrimSpace(base)
 	switch {
-	case base == "":
-		p.kind = schemaSourceRawHTTP
-		p.rawBase = DefaultSchemaBaseURL
-	case base == "npm" || base == "npm:":
+	case base == "" || base == "npm" || base == "npm:":
 		p.kind = schemaSourceNPM
 		p.registry = DefaultSchemaRegistry
 		p.pkg = DefaultSchemaPackage
@@ -125,7 +118,7 @@ func newSchemaProvider(version, base string, dir *dagger.Directory) (*schemaProv
 		p.kind = schemaSourceRawHTTP
 		p.rawBase = strings.TrimRight(base, "/")
 	default:
-		return nil, fmt.Errorf("unsupported schema base %q: use empty or an http(s) URL for docs raw schemas, \"npm\" or \"npm+http(s)://...\" for the npm package artifact, or pass schemaDirectory for offline pre-fetched schemas", base)
+		return nil, fmt.Errorf("unsupported schema base %q: use empty or \"npm\" for the npm package artifact, \"npm+http(s)://...\" for an npm registry mirror, an http(s) URL for raw schemas, or pass schemaDirectory for offline pre-fetched schemas", base)
 	}
 
 	return p, nil

@@ -27,10 +27,10 @@ func New(
 	schemaVersion string,
 
 	// Schema source selector when schemaDirectory is not provided:
-	// empty uses the docs raw schema base (#506), an HTTP(S) URL is a raw
-	// schema file base serving <schemaVersion>/<contract>.schema.json, "npm"
-	// resolves from the npm registry, and "npm+http(s)://..." resolves the
-	// npm package from a registry/mirror. For offline/pre-fetched schemas,
+	// empty or "npm" resolves the @firestartr/firestartr-claims_schemas package
+	// from the npm registry, "npm+http(s)://..." resolves it from a registry
+	// mirror, and an HTTP(S) URL is a raw schema file base serving
+	// <schemaVersion>/<contract>.schema.json. For offline/pre-fetched schemas,
 	// pass schemaDirectory instead.
 	// +optional
 	schemaBaseURL string,

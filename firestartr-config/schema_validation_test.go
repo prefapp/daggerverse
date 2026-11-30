@@ -85,23 +85,22 @@ func TestSchemaVersionSelection(t *testing.T) {
 		}
 	})
 
-	t.Run("Default remote source is docs raw base", func(t *testing.T) {
+	t.Run("Default remote source is the npm package", func(t *testing.T) {
 		p, err := newSchemaProvider("", "", nil)
 		if err != nil {
 			t.Fatalf("unexpected error: %s", err)
 		}
-		if p.kind != schemaSourceRawHTTP {
-			t.Fatalf("expected raw http source, got %s", p.kind)
+		if p.kind != schemaSourceNPM {
+			t.Fatalf("expected npm source, got %s", p.kind)
 		}
-		if p.rawBase != DefaultSchemaBaseURL {
-			t.Fatalf("expected default docs base %q, got %q", DefaultSchemaBaseURL, p.rawBase)
+		if p.pkg != DefaultSchemaPackage || p.registry != DefaultSchemaRegistry {
+			t.Fatalf("expected default package/registry, got %q @ %q", p.pkg, p.registry)
 		}
 		if p.version != DefaultSchemaVersion {
 			t.Fatalf("expected default version %s, got %s", DefaultSchemaVersion, p.version)
 		}
-		want := DefaultSchemaBaseURL + "/" + DefaultSchemaVersion + "/apps.schema.json"
-		if got := p.schemaSource("apps"); got != want {
-			t.Fatalf("expected %q, got %q", want, got)
+		if p.npmVersion != "3.2.0" {
+			t.Fatalf("expected normalized npm version 3.2.0, got %q", p.npmVersion)
 		}
 	})
 }

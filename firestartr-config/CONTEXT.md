@@ -11,16 +11,15 @@ Configuration under `apps/`, `platforms/`, `docker_registries/`, and `helm_repos
 - `docker_registries.schema.json`
 - `helm_repositories.schema.json`
 
-Runtime schemas are resolved from the #506 docs-repository raw artifacts by default, or from an explicit alternative source (Dagger directory or npm package artifact).
+Runtime schemas are resolved from the `@firestartr/firestartr-claims_schemas` npm package by default, or from an explicit alternative source (Dagger directory, npm mirror or raw HTTP base).
 
 ### Source selection, versioning and pinning policy
 
-- `schemaVersion` (default: `v3.2.0`) selects the schema release/path segment. Pass an explicit version (e.g. `v3.2.0`) to pin deterministically, or `latest` to deliberately opt into the latest published schemas (non-deterministic). The requested value is used as-is for docs/raw and directory paths.
+- `schemaVersion` (default: `v3.2.0`) selects the schema release/path segment. Pass an explicit version (e.g. `v3.2.0`) to pin deterministically, or `latest` to deliberately opt into the latest published schemas (non-deterministic). The requested value is used as-is for raw HTTP and directory paths.
 - `schemaDirectory` (optional, `*dagger.Directory`): **portable offline/pre-fetched schema source**. When provided, schemas are read via the Dagger API from `<schemaVersion>/<contract>.schema.json` inside the directory and it takes precedence over `schemaBaseURL`. This is the supported way to use schemas available on the caller's machine (pass them in as a directory), since the module runtime cannot read caller-host filesystem paths.
 - `schemaBaseURL` (optional) selects the remote schema source when `schemaDirectory` is not provided:
-  - empty (default): docs raw base `https://raw.githubusercontent.com/firestartr-pro/docs/refs/heads/main/site/raw/core/dot-firestartr` (the #506-specified source), resolved as `<base>/<schemaVersion>/<contract>.schema.json`.
-  - `http(s)` URL: treated as a raw schema file base and resolved as `<base>/<schemaVersion>/<contract>.schema.json` (docs-repository layout).
-  - `"npm"` / `"npm:"`: resolve the npm package `@firestartr/firestartr-claims_schemas` from the default npm registry (explicit artifact source).
+  - empty (default), `"npm"` or `"npm:"`: resolve the npm package `@firestartr/firestartr-claims_schemas` from the default npm registry.
+  - `http(s)` URL: treated as a raw schema file base and resolved as `<base>/<schemaVersion>/<contract>.schema.json`.
   - `"npm+http(s)://..."`: resolve the npm package from the given registry/mirror base.
 - The module pins `v3.2.0` by default. If the selected remote source cannot resolve/fetch the requested schemas, resolution fails fast with an actionable error; provide `schemaDirectory` with pre-fetched schemas to validate offline.
 
@@ -76,7 +75,7 @@ _Avoid_: config dir, values dir
 ## Compatibility impact
 
 - Constructor is schema-aware: `New(dotFirestartr, schemaVersion?, schemaBaseURL?, schemaDirectory?)` with default pinned `schemaVersion` `v3.2.0`.
-- Runtime schema source defaults to the #506 docs-repository raw artifacts (`<base>/<schemaVersion>/<contract>.schema.json`, default base `https://raw.githubusercontent.com/firestartr-pro/docs/refs/heads/main/site/raw/core/dot-firestartr`). `schemaBaseURL` selects the remote source when `schemaDirectory` is not provided: empty = default docs raw base, `http(s)` = raw schema file base, `"npm"` = npm package `@firestartr/firestartr-claims_schemas` (explicit artifact source), `"npm+http(s)://..."` = npm registry/mirror. For offline/pre-fetched schemas, pass `schemaDirectory` (`*dagger.Directory`) containing `<schemaVersion>/<contract>.schema.json` (read via the Dagger API); it takes precedence over `schemaBaseURL`. Caller-host filesystem paths in `schemaBaseURL` are not a supported offline fallback (the module runtime cannot read them).
+- Runtime schema source defaults to the npm package `@firestartr/firestartr-claims_schemas`. `schemaBaseURL` selects the remote source when `schemaDirectory` is not provided: empty or `"npm"` = that npm package, `http(s)` = raw schema file base (`<base>/<schemaVersion>/<contract>.schema.json`), `"npm+http(s)://..."` = npm registry/mirror. For offline/pre-fetched schemas, pass `schemaDirectory` (`*dagger.Directory`) containing `<schemaVersion>/<contract>.schema.json` (read via the Dagger API); it takes precedence over `schemaBaseURL`. Caller-host filesystem paths in `schemaBaseURL` are not a supported offline fallback (the module runtime cannot read them).
 - Apps: service definitions use `services` (no longer `image_types`); valid service lists deserialize as `[{repo, service_names, platforms?}]`.
 - Docker registries: required `name`, `registry` (host only, no scheme/port), `image_types`, `default`, `auth_strategy` (`aws_oidc|azure_oidc|generic|ghcr|dockerhub|none`), and `base_paths` with required `services` (optional `charts`). Invalid registries now fail validation instead of being silently dropped.
 - Helm repositories: require non-empty `name` and `url` beginning with `http://`, `https://`, or `oci://`.
