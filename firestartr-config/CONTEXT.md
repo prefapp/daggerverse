@@ -34,21 +34,30 @@ Runtime schemas are resolved from the `@firestartr/firestartr-claims_schemas` np
 
 ## Schema-derived types
 
-Contract model types (`FirestartrApp`, `FirestartrService`, `Registry`, `BasePaths`, `Repository`, `Platform`, `AllowedClaim`, `AuthStrategy`) are **generated from the pinned `v3.2.0` release of the `@firestartr/firestartr-claims_schemas` npm package** (the single source of truth for the schemas) and must not be hand-edited.
+Contract model types (`FirestartrApp`, `FirestartrService`, `Registry`, `BasePaths`, `Repository`, `Platform`, `AllowedClaim`, `AuthStrategy`) are generated from the pinned release of the `@firestartr/firestartr-claims_schemas` npm package, the single source of truth for the schemas. Never edit them by hand.
 
-- Source: npm package `@firestartr/firestartr-claims_schemas@<DefaultSchemaVersion>`, fetched and integrity-checked by `internal/npmschemas` (shared with the runtime resolver). No copy of the schemas is committed.
-- Generator: `tools/gentypes` (invoked via `generate.go` / `go:generate`)
-- Generated output: `types_gen.go`
+- Source: `@firestartr/firestartr-claims_schemas@<DefaultSchemaVersion>`, fetched and integrity-checked by `internal/npmschemas` (shared with the runtime resolver). No copy of the schemas is committed.
+- Generator: `tools/gentypes` (run via `generate.go` / `go:generate`).
+- Output: `types_gen.go`.
 
-To refresh derived types from the pinned schemas:
+To regenerate:
 
 ```sh
 cd firestartr-config
 go generate ./...
-dagger develop
 ```
 
-When bumping the default pinned schema version, change `npmschemas.DefaultVersion`, run `go generate ./...` and commit `types_gen.go`. `TestGeneratedTypesUpToDate` fails if the committed types drift from the pinned npm release. Tests (and the generator) need network access to npm or a mirror; test schemas are cached in the gitignored `testdata/` directory. Runtime validation always uses the explicitly selected `schemaVersion`/`schemaBaseURL`; decoding targets the generated (pinned) types after successful validation. If a selected schema (e.g. `latest`) diverges incompatibly from the pinned/generated shape, validation/decoding may fail with an actionable diagnostic rather than silently dropping required data.
+### Updating the pinned version
+
+1. Change `npmschemas.DefaultVersion`.
+2. Run `go generate ./...` and commit `types_gen.go`.
+3. If the release adds a contract, a nested object or a property named like a Go keyword, add the matching rule in `tools/gentypes/main.go`.
+
+`TestGeneratedTypesUpToDate` fails if `types_gen.go` does not match the pinned release. Generation and the tests need network access to npm or a mirror; test schemas are cached in the gitignored `testdata/` directory.
+
+### Runtime behavior
+
+Validation uses the selected `schemaVersion`/`schemaBaseURL`; decoding always targets the pinned types after validation succeeds. If a selected schema (e.g. `latest`) diverges incompatibly from the pinned shape, validation or decoding may fail with an actionable diagnostic instead of silently dropping required data.
 
 ## Language
 
@@ -80,4 +89,4 @@ _Avoid_: config dir, values dir
 - Docker registries: required `name`, `registry` (host only, no scheme/port), `image_types`, `default`, `auth_strategy` (`aws_oidc|azure_oidc|generic|ghcr|dockerhub|none`), and `base_paths` with required `services` (optional `charts`). Invalid registries now fail validation instead of being silently dropped.
 - Helm repositories: require non-empty `name` and `url` beginning with `http://`, `https://`, or `oci://`.
 - Platforms: `platforms/` remains canonical and both `.yaml` and `.yml` files are supported/validated.
-- Downstream Dagger consumers must regenerate bindings/migrate to the updated API and config shapes/semantics (separate consumer migration). If a selected runtime schema (e.g. `latest`) diverges incompatibly from the pinned/generated types, validation/decoding may fail with an actionable diagnostic.
+- Downstream Dagger consumers must regenerate bindings/migrate to the updated API and config shapes/semantics (separate consumer migration). See "Runtime behavior" for schema divergence.
