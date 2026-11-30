@@ -43,6 +43,10 @@ var (
 		"type": "PlatformType",
 		"url":  "Url",
 	}
+	jsonTagOverrides = map[string]string{
+		"type":    "platformType",
+		"default": "isDefault",
+	}
 	topTypeNames = map[string]string{
 		"apps":              "FirestartrApp",
 		"docker_registries": "Registry",
@@ -254,7 +258,14 @@ func emitType(buf *bytes.Buffer, td typeDef) {
 		if !f.Required {
 			tag += ",omitempty"
 		}
-		buf.WriteString(fmt.Sprintf("\t%s %s `yaml:\"%s\" json:\"%s\"`\n", f.Name, f.Type, tag, tag))
+		jsonTag := tag
+		// Dagger derives the exposed field name from the json tag and emits it as a
+		// private Go struct field, so Go keywords (e.g. "type") break codegen. The
+		// yaml tag keeps the schema property name; only the json tag is renamed.
+		if jsonName, ok := jsonTagOverrides[f.TagName]; ok {
+			jsonTag = strings.Replace(tag, f.TagName, jsonName, 1)
+		}
+		buf.WriteString(fmt.Sprintf("\t%s %s `yaml:\"%s\" json:\"%s\"`\n", f.Name, f.Type, tag, jsonTag))
 	}
 	buf.WriteString("}\n\n")
 }

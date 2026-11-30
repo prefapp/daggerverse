@@ -34,7 +34,7 @@ type BasePaths struct {
 type Registry struct {
 	AuthStrategy AuthStrategy `yaml:"auth_strategy" json:"auth_strategy"`
 	BasePaths    BasePaths    `yaml:"base_paths" json:"base_paths"`
-	Default      bool         `yaml:"default" json:"default"`
+	Default      bool         `yaml:"default" json:"isDefault"`
 	ImageTypes   []string     `yaml:"image_types" json:"image_types"`
 	Name         string       `yaml:"name" json:"name"`
 	Registry     string       `yaml:"registry" json:"registry"`
@@ -56,5 +56,5 @@ type Platform struct {
 	Envs          []string       `yaml:"envs" json:"envs"`
 	Name          string         `yaml:"name" json:"name"`
 	Tenants       []string       `yaml:"tenants" json:"tenants"`
-	PlatformType  string         `yaml:"type" json:"type"`
+	PlatformType  string         `yaml:"type" json:"platformType"`
 }
