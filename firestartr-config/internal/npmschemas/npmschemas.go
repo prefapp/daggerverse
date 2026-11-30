@@ -1,7 +1,6 @@
 // Package npmschemas resolves the dot-firestartr contract schemas from the
 // @firestartr/firestartr-claims_schemas npm package, which is the single source
-// of truth for them. It has no Dagger dependency so it can be used both by the
-// module at runtime and by the type generator (tools/gentypes).
+// of truth for them. It has no Dagger dependency so it can be tested on its own.
 package npmschemas
 
 import (
@@ -18,12 +17,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
+	"strconv"
 	"strings"
 )
 
 const (
-	// DefaultVersion is the pinned schema release used unless one is requested.
-	DefaultVersion = "v3.2.0"
+	// DefaultVersion tracks the latest stable release of the 3.x major line.
+	DefaultVersion = "v3"
 	// DefaultPackage is the npm package that publishes dot-firestartr schemas.
 	DefaultPackage = "@firestartr/firestartr-claims_schemas"
 	// DefaultRegistry is the default npm registry base URL.
@@ -78,10 +79,19 @@ func DisplayResolved(requested, resolved string) string {
 // Fetch resolves pkg@version from registry, verifies the tarball integrity and
 // extracts the contract schemas.
 func Fetch(ctx context.Context, client *http.Client, registry, pkg, version string) (*Result, error) {
+	res := &Result{}
+
 	npmVersion := NormalizeVersion(version)
-	res := &Result{
-		MetadataURL: fmt.Sprintf("%s/%s/%s", strings.TrimRight(registry, "/"), EncodePackage(pkg), npmVersion),
+	if isRange(version) {
+		packumentURL := fmt.Sprintf("%s/%s", strings.TrimRight(registry, "/"), EncodePackage(pkg))
+		res.MetadataURL = packumentURL
+		resolved, err := resolveRange(ctx, client, packumentURL, version)
+		if err != nil {
+			return res, fmt.Errorf("failed to resolve npm schema package %s@%s from registry %s (versions %s): %w", pkg, version, registry, packumentURL, err)
+		}
+		npmVersion = resolved
 	}
+	res.MetadataURL = fmt.Sprintf("%s/%s/%s", strings.TrimRight(registry, "/"), EncodePackage(pkg), npmVersion)
 
 	metaBytes, err := Get(ctx, client, res.MetadataURL)
 	if err != nil {
@@ -248,4 +258,75 @@ func extractSchemas(tarball []byte) (map[string][]byte, error) {
 		out[contract] = b
 	}
 	return out, nil
+}
+
+// rangeRe matches partial versions that select the newest stable release of a
+// major (or major.minor) line: "3", "v3", "3.x", "3.*", "3.2", "3.2.x".
+var rangeRe = regexp.MustCompile(`^v?(\d+)(?:\.(\d+|[xX*]))?(?:\.[xX*])?$`)
+
+func isRange(version string) bool {
+	return rangeRe.MatchString(strings.TrimSpace(version))
+}
+
+type semver struct{ major, minor, patch int }
+
+var stableRe = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)$`)
+
+func parseStable(v string) (semver, bool) {
+	m := stableRe.FindStringSubmatch(v)
+	if m == nil {
+		return semver{}, false
+	}
+	a, _ := strconv.Atoi(m[1])
+	b, _ := strconv.Atoi(m[2])
+	c, _ := strconv.Atoi(m[3])
+	return semver{a, b, c}, true
+}
+
+func (a semver) less(b semver) bool {
+	if a.major != b.major {
+		return a.major < b.major
+	}
+	if a.minor != b.minor {
+		return a.minor < b.minor
+	}
+	return a.patch < b.patch
+}
+
+// resolveRange picks the highest stable (non-prerelease) version in the
+// package that matches the major (and optional minor) of spec.
+func resolveRange(ctx context.Context, client *http.Client, packumentURL, spec string) (string, error) {
+	m := rangeRe.FindStringSubmatch(strings.TrimSpace(spec))
+	major, _ := strconv.Atoi(m[1])
+	minor := -1
+	if m[2] != "" && m[2] != "x" && m[2] != "X" && m[2] != "*" {
+		minor, _ = strconv.Atoi(m[2])
+	}
+
+	body, err := Get(ctx, client, packumentURL)
+	if err != nil {
+		return "", err
+	}
+	var packument struct {
+		Versions map[string]json.RawMessage `json:"versions"`
+	}
+	if err := json.Unmarshal(body, &packument); err != nil {
+		return "", fmt.Errorf("failed to parse package versions: %w", err)
+	}
+
+	var best semver
+	bestStr := ""
+	for v := range packument.Versions {
+		sv, ok := parseStable(v)
+		if !ok || sv.major != major || (minor >= 0 && sv.minor != minor) {
+			continue
+		}
+		if bestStr == "" || best.less(sv) {
+			best, bestStr = sv, v
+		}
+	}
+	if bestStr == "" {
+		return "", fmt.Errorf("no stable release matches %q", spec)
+	}
+	return bestStr, nil
 }

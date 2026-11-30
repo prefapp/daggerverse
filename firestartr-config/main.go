@@ -3,14 +3,23 @@ package main
 import (
 	"context"
 	"dagger/firestartr-config/internal/dagger"
+	"encoding/json"
+	"fmt"
 )
 
+// FirestartrConfig holds the schema-validated contents of a .firestartr
+// directory. Each list is a JSON array of the documents as written in the
+// config files; callers parse only the properties they need.
 type FirestartrConfig struct {
-	Apps             []FirestartrApp
-	Registries       []Registry
-	Repositories     []Repository
-	Platforms        []Platform
 	DotFirestartrDir *dagger.Directory
+	// JSON array of the validated apps/*.yaml documents.
+	Apps string
+	// JSON array of the validated docker_registries/*.yaml documents.
+	Registries string
+	// JSON array of the validated helm_repositories/*.yaml documents.
+	Repositories string
+	// JSON array of the validated platforms/*.yaml documents.
+	Platforms string
 }
 
 func New(
@@ -19,11 +28,12 @@ func New(
 	// The path to the .firestartr directory
 	dotFirestartr *dagger.Directory,
 
-	// Schema release/version to validate against (e.g. "v3.2.0" or "latest").
-	// Used as the <schemaVersion> path segment for docs/raw and directory
-	// sources; for npm sources semver versions are normalized as needed.
+	// Schema release to validate against: a major line such as "v3" (newest
+	// stable 3.x), an exact version such as "v3.2.0", or a dist-tag such as
+	// "latest". Also the <schemaVersion> path segment for directory and raw
+	// HTTP sources.
 	// +optional
-	// +default="v3.2.0"
+	// +default="v3"
 	schemaVersion string,
 
 	// Schema source selector when schemaDirectory is not provided:
@@ -47,31 +57,38 @@ func New(
 		return nil, err
 	}
 
-	registries, err := loadRegistries(ctx, dotFirestartr, schemas)
-	if err != nil {
-		return nil, err
+	config := &FirestartrConfig{DotFirestartrDir: dotFirestartr}
+	for contract, target := range map[string]*string{
+		"docker_registries": &config.Registries,
+		"helm_repositories": &config.Repositories,
+		"apps":              &config.Apps,
+		"platforms":         &config.Platforms,
+	} {
+		docs, err := loadDocuments(ctx, dotFirestartr, schemas, contract)
+		if err != nil {
+			return nil, err
+		}
+		encoded, err := json.Marshal(docs)
+		if err != nil {
+			return nil, fmt.Errorf("failed to encode %s documents: %w", contract, err)
+		}
+		*target = string(encoded)
 	}
 
-	repositories, err := loadRepositories(ctx, dotFirestartr, schemas)
-	if err != nil {
-		return nil, err
-	}
+	return config, nil
+}
 
-	apps, appsErr := loadApps(ctx, dotFirestartr, schemas)
-	if appsErr != nil {
-		return nil, appsErr
+// FindPlatformByName returns the platform document with the given name as JSON.
+func (m *FirestartrConfig) FindPlatformByName(name string) (string, error) {
+	var platforms []document
+	if err := json.Unmarshal([]byte(m.Platforms), &platforms); err != nil {
+		return "", fmt.Errorf("failed to decode platforms: %w", err)
 	}
-
-	platforms, platformsErr := loadPlatforms(ctx, dotFirestartr, schemas)
-	if platformsErr != nil {
-		return nil, platformsErr
+	for _, platform := range platforms {
+		if platform["name"] == name {
+			encoded, err := json.Marshal(platform)
+			return string(encoded), err
+		}
 	}
-
-	return &FirestartrConfig{
-		DotFirestartrDir: dotFirestartr,
-		Registries:       registries,
-		Repositories:     repositories,
-		Apps:             apps,
-		Platforms:        platforms,
-	}, nil
+	return "", fmt.Errorf("platform %q not found", name)
 }

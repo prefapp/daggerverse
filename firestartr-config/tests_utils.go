@@ -56,3 +56,26 @@ func testSchemaProvider() *schemaProvider {
 	}
 	return p
 }
+
+func str(d document, key string) string {
+	v, _ := d[key].(string)
+	return v
+}
+
+func strs(d document, key string) []string {
+	items, _ := d[key].([]interface{})
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		out = append(out, item.(string))
+	}
+	return out
+}
+
+func docs(d document, key string) []document {
+	items, _ := d[key].([]interface{})
+	out := make([]document, 0, len(items))
+	for _, item := range items {
+		out = append(out, item.(document))
+	}
+	return out
+}

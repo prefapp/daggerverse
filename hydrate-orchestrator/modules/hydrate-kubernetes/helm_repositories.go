@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"dagger/hydrate-kubernetes/internal/dagger"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -49,6 +50,19 @@ func (m *HydrateKubernetes) getDeploymentConfig(
 	return &envYamlStruct, nil
 }
 
+// firestartrRegistry and firestartrRepository are the parts of the
+// docker_registries and helm_repositories documents this module reads. The
+// firestartr-config module validates the full documents against the schema.
+type firestartrRegistry struct {
+	Name     string `json:"name"`
+	Registry string `json:"registry"`
+}
+
+type firestartrRepository struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
+
 /*
 getHelmReposFromFirestartrConfig collects all Helm repository configurations
 from the Firestartr config directory and returns them as a slice of HelmRepo.
@@ -71,7 +85,7 @@ func (m *HydrateKubernetes) getHelmReposFromFirestartrConfig(
 
 	fsConf := dag.FirestartrConfig(dotFirestartrDir)
 
-	regs, err := fsConf.Registries(ctx)
+	registriesJSON, err := fsConf.Registries(ctx)
 
 	if err != nil {
 
@@ -79,71 +93,65 @@ func (m *HydrateKubernetes) getHelmReposFromFirestartrConfig(
 
 	}
 
-	for _, reg := range regs {
+	var registries []firestartrRegistry
 
-		regName, err := reg.Name(ctx)
+	if err := json.Unmarshal([]byte(registriesJSON), &registries); err != nil {
 
-		if err != nil {
+		return nil, fmt.Errorf("failed to decode registries from the firestartr config: %w", err)
 
-			return nil, err
+	}
 
-		}
+	for _, reg := range registries {
 
-		regHost, err := reg.Registry(ctx)
+		if reg.Name == "" || reg.Registry == "" {
 
-		if err != nil {
-
-			return nil, err
+			return nil, fmt.Errorf("a docker registry in the firestartr config is missing name or registry: %+v", reg)
 
 		}
 
-		if repositoryName == regName {
+		if repositoryName == reg.Name {
 
-			hRepo := HelmRepo{
+			helmRepos = append(helmRepos, HelmRepo{
 
-				Name: regName,
+				Name: reg.Name,
 
-				Url: regHost,
+				Url: reg.Registry,
 
 				Oci: true,
-			}
-
-			helmRepos = append(helmRepos, hRepo)
+			})
 
 		}
 	}
 
-	repositories, err := fsConf.Repositories(ctx)
+	repositoriesJSON, err := fsConf.Repositories(ctx)
 
 	if err != nil {
 
 		return nil, err
+
+	}
+
+	var repositories []firestartrRepository
+
+	if err := json.Unmarshal([]byte(repositoriesJSON), &repositories); err != nil {
+
+		return nil, fmt.Errorf("failed to decode helm repositories from the firestartr config: %w", err)
 
 	}
 
 	for _, repo := range repositories {
 
-		repoName, err := repo.Name(ctx)
+		if repo.Name == "" || repo.URL == "" {
 
-		if err != nil {
-
-			return nil, err
+			return nil, fmt.Errorf("a helm repository in the firestartr config is missing name or url: %+v", repo)
 
 		}
 
-		repoUrl, err := repo.URL(ctx)
-
-		if err != nil {
-
-			return nil, err
-
-		}
-
-		if repositoryName == repoName {
+		if repositoryName == repo.Name {
 
 			helmRepos = append(helmRepos, HelmRepo{
-				Name: repoName,
-				Url:  repoUrl,
+				Name: repo.Name,
+				Url:  repo.URL,
 				Oci:  false,
 			})
 		}

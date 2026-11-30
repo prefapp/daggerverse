@@ -21,9 +21,9 @@ import (
 )
 
 func TestSchemaVersionSelection(t *testing.T) {
-	t.Run("Default version is v3.2.0", func(t *testing.T) {
-		if DefaultSchemaVersion != "v3.2.0" {
-			t.Fatalf("expected default schema version v3.2.0, got %s", DefaultSchemaVersion)
+	t.Run("Default version tracks the v3 major line", func(t *testing.T) {
+		if DefaultSchemaVersion != "v3" {
+			t.Fatalf("expected default schema version v3, got %s", DefaultSchemaVersion)
 		}
 	})
 
@@ -52,7 +52,7 @@ func TestSchemaVersionSelection(t *testing.T) {
 	})
 
 	t.Run("Accepts explicit latest from schema directory", func(t *testing.T) {
-		data, err := os.ReadFile("./testdata/dot-firestartr/v3.2.0/apps.schema.json")
+		data, err := os.ReadFile(filepath.Join(schemaCacheDir, DefaultSchemaVersion, "apps.schema.json"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -100,8 +100,8 @@ func TestSchemaVersionSelection(t *testing.T) {
 		if p.version != DefaultSchemaVersion {
 			t.Fatalf("expected default version %s, got %s", DefaultSchemaVersion, p.version)
 		}
-		if p.npmVersion != "3.2.0" {
-			t.Fatalf("expected normalized npm version 3.2.0, got %q", p.npmVersion)
+		if p.npmVersion != "3" {
+			t.Fatalf("expected npm version spec 3, got %q", p.npmVersion)
 		}
 	})
 }
@@ -137,7 +137,7 @@ func loadTestSchemas(t *testing.T) map[string][]byte {
 	t.Helper()
 	out := map[string][]byte{}
 	for _, c := range contractNames {
-		b, err := os.ReadFile(filepath.Join("./testdata/dot-firestartr/v3.2.0", c+".schema.json"))
+		b, err := os.ReadFile(filepath.Join(schemaCacheDir, DefaultSchemaVersion, c+".schema.json"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -499,7 +499,7 @@ func TestSchemaFetchFailures(t *testing.T) {
 
 func TestSchemaDirectorySource(t *testing.T) {
 	t.Run("Loads from provided schema directory via Dagger API", func(t *testing.T) {
-		p, err := newSchemaProvider("v3.2.0", "", testSchemaDirectory())
+		p, err := newSchemaProvider(DefaultSchemaVersion, "", testSchemaDirectory())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -511,7 +511,7 @@ func TestSchemaDirectorySource(t *testing.T) {
 	})
 
 	t.Run("Directory takes precedence over raw schema base", func(t *testing.T) {
-		p, err := newSchemaProvider("v3.2.0", "https://docs.invalid.example/base", testSchemaDirectory())
+		p, err := newSchemaProvider(DefaultSchemaVersion, "https://docs.invalid.example/base", testSchemaDirectory())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -541,7 +541,7 @@ func TestSchemaDirectorySource(t *testing.T) {
 
 func TestSchemaOfflineAndCaching(t *testing.T) {
 	t.Run("Loads from schema directory without network", func(t *testing.T) {
-		p, err := newSchemaProvider("v3.2.0", "", testSchemaDirectory())
+		p, err := newSchemaProvider(DefaultSchemaVersion, "", testSchemaDirectory())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -580,7 +580,7 @@ func TestSchemaOfflineAndCaching(t *testing.T) {
 }
 
 func TestSchemaValidationDiagnostics(t *testing.T) {
-	p, err := newSchemaProvider("v3.2.0", "", testSchemaDirectory())
+	p, err := newSchemaProvider(DefaultSchemaVersion, "", testSchemaDirectory())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -598,7 +598,7 @@ func TestSchemaValidationDiagnostics(t *testing.T) {
 			t.Fatal("expected validation error")
 		}
 		msg := err.Error()
-		for _, want := range []string{"docker_registries/bad.yaml", "docker_registries", "v3.2.0", "schema directory"} {
+		for _, want := range []string{"docker_registries/bad.yaml", "docker_registries", DefaultSchemaVersion, "schema directory"} {
 			if !strings.Contains(msg, want) {
 				t.Errorf("expected %q in error, got: %s", want, msg)
 			}

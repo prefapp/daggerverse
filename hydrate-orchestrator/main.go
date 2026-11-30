@@ -3,7 +3,16 @@ package main
 import (
 	"context"
 	"dagger/hydrate-orchestrator/internal/dagger"
+	"encoding/json"
+	"fmt"
 )
+
+// firestartrApp is the part of an apps/*.yaml document this module reads. The
+// firestartr-config module validates the full document against the schema.
+type firestartrApp struct {
+	Name      string `json:"name"`
+	StateRepo string `json:"state_repo"`
+}
 
 type EventType string
 
@@ -75,20 +84,23 @@ func New(
 
 ) *HydrateOrchestrator {
 	appName := ""
-	appData, err := dag.FirestartrConfig(dotFirestartr).Apps(ctx)
+	appsJSON, err := dag.FirestartrConfig(dotFirestartr).Apps(ctx)
 	if err != nil {
 		panic(err)
 	}
 
-	for _, app := range appData {
-		appStateRepo, asrErr := app.StateRepo(ctx)
+	var apps []firestartrApp
+	if err := json.Unmarshal([]byte(appsJSON), &apps); err != nil {
+		panic(fmt.Errorf("failed to decode apps from the firestartr config: %w", err))
+	}
 
-		if asrErr != nil {
-			panic(asrErr)
+	for _, app := range apps {
+		if app.Name == "" || app.StateRepo == "" {
+			panic(fmt.Errorf("an app in the firestartr config is missing name or state_repo: %+v", app))
 		}
 
-		if appStateRepo == repo {
-			appName, _ = app.Name(ctx)
+		if app.StateRepo == repo {
+			appName = app.Name
 		}
 	}
 

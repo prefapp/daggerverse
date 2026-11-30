@@ -12,7 +12,7 @@ func TestRepositories(t *testing.T) {
 	schemas := testSchemaProvider()
 
 	t.Run("Can get repositories from fixtures", func(t *testing.T) {
-		repositories, err := loadRepositories(ctx, dotFirestartr, schemas)
+		repositories, err := loadDocuments(ctx, dotFirestartr, schemas, "helm_repositories")
 		if err != nil {
 			t.Fatalf("Error loading repositories: %s", err)
 		}
@@ -28,14 +28,14 @@ func TestRepositories(t *testing.T) {
 		}
 
 		for _, repo := range repositories {
-			url, ok := expected[repo.Name]
+			url, ok := expected[str(repo, "name")]
 			if !ok {
-				t.Fatalf("Unexpected repository %s", repo.Name)
+				t.Fatalf("Unexpected repository %s", str(repo, "name"))
 			}
-			if repo.Url != url {
-				t.Fatalf("Expected %s, got %s", url, repo.Url)
+			if str(repo, "url") != url {
+				t.Fatalf("Expected %s, got %s", url, str(repo, "url"))
 			}
-			delete(expected, repo.Name)
+			delete(expected, str(repo, "name"))
 		}
 		if len(expected) != 0 {
 			t.Fatalf("Missing repositories: %v", expected)
@@ -53,11 +53,11 @@ func TestRepositories(t *testing.T) {
 			{name: "https-prefix-only", url: "https://"},
 		} {
 			dir := dag.Directory().WithNewFile("helm_repositories/repo.yaml", "name: repo\nurl: "+tc.url+"\n")
-			repos, err := loadRepositories(ctx, dir, schemas)
+			repos, err := loadDocuments(ctx, dir, schemas, "helm_repositories")
 			if err != nil {
 				t.Fatalf("Expected url %s to be valid, got error: %s", tc.url, err)
 			}
-			if len(repos) != 1 || repos[0].Url != tc.url {
+			if len(repos) != 1 || str(repos[0], "url") != tc.url {
 				t.Fatalf("Unexpected repositories for %s: %#v", tc.url, repos)
 			}
 		}
@@ -65,7 +65,7 @@ func TestRepositories(t *testing.T) {
 
 	t.Run("Rejects invalid URL scheme", func(t *testing.T) {
 		dir := dag.Directory().WithNewFile("helm_repositories/repo.yaml", "name: repo\nurl: ftp://charts.example.com\n")
-		_, err := loadRepositories(ctx, dir, schemas)
+		_, err := loadDocuments(ctx, dir, schemas, "helm_repositories")
 		if err == nil {
 			t.Fatal("Expected error for unsupported URL scheme")
 		}
@@ -79,7 +79,7 @@ func TestRepositories(t *testing.T) {
 
 	t.Run("Rejects empty name", func(t *testing.T) {
 		dir := dag.Directory().WithNewFile("helm_repositories/repo.yaml", "name: \"\"\nurl: https://charts.example.com\n")
-		_, err := loadRepositories(ctx, dir, schemas)
+		_, err := loadDocuments(ctx, dir, schemas, "helm_repositories")
 		if err == nil {
 			t.Fatal("Expected error for empty name")
 		}

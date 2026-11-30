@@ -12,7 +12,7 @@ func TestRegistries(t *testing.T) {
 	schemas := testSchemaProvider()
 
 	t.Run("Can get registries", func(t *testing.T) {
-		registries, err := loadRegistries(ctx, dotFirestartr, schemas)
+		registries, err := loadDocuments(ctx, dotFirestartr, schemas, "docker_registries")
 		if err != nil {
 			t.Fatalf("Error loading registries: %s", err)
 		}
@@ -24,33 +24,33 @@ func TestRegistries(t *testing.T) {
 		expected := map[string]struct {
 			registry     string
 			defaultValue bool
-			auth         AuthStrategy
+			auth         string
 		}{
-			"aws": {registry: "000000000000.dkr.ecr.eu-west-1.amazonaws.com", defaultValue: true, auth: AuthStrategyAWSOIDC},
-			"az":  {registry: "acrtest.azurecr.io", defaultValue: false, auth: AuthStrategyAzureOIDC},
+			"aws": {registry: "000000000000.dkr.ecr.eu-west-1.amazonaws.com", defaultValue: true, auth: "aws_oidc"},
+			"az":  {registry: "acrtest.azurecr.io", defaultValue: false, auth: "azure_oidc"},
 		}
 
 		for _, reg := range registries {
-			exp, ok := expected[reg.Name]
+			exp, ok := expected[str(reg, "name")]
 			if !ok {
-				t.Fatalf("Unexpected registry %s", reg.Name)
+				t.Fatalf("Unexpected registry %s", str(reg, "name"))
 			}
-			if reg.Registry != exp.registry {
-				t.Errorf("Expected registry %s for %s, got %s", exp.registry, reg.Name, reg.Registry)
+			if str(reg, "registry") != exp.registry {
+				t.Errorf("Expected registry %s for %s, got %s", exp.registry, str(reg, "name"), str(reg, "registry"))
 			}
-			if reg.Default != exp.defaultValue {
-				t.Errorf("Expected default %v for %s, got %v", exp.defaultValue, reg.Name, reg.Default)
+			if reg["default"] != exp.defaultValue {
+				t.Errorf("Expected default %v for %s, got %v", exp.defaultValue, str(reg, "name"), reg["default"])
 			}
-			if reg.AuthStrategy != exp.auth {
-				t.Errorf("Expected auth_strategy %s for %s, got %s", exp.auth, reg.Name, reg.AuthStrategy)
+			if str(reg, "auth_strategy") != exp.auth {
+				t.Errorf("Expected auth_strategy %s for %s, got %s", exp.auth, str(reg, "name"), str(reg, "auth_strategy"))
 			}
-			if len(reg.ImageTypes) == 0 {
-				t.Errorf("Expected image_types for %s", reg.Name)
+			if len(strs(reg, "image_types")) == 0 {
+				t.Errorf("Expected image_types for %s", str(reg, "name"))
 			}
-			if reg.BasePaths.Services == "" {
-				t.Errorf("Expected base_paths.services for %s", reg.Name)
+			if str(reg["base_paths"].(document), "services") == "" {
+				t.Errorf("Expected base_paths.services for %s", str(reg, "name"))
 			}
-			delete(expected, reg.Name)
+			delete(expected, str(reg, "name"))
 		}
 		if len(expected) != 0 {
 			t.Fatalf("Missing registries: %v", expected)
@@ -61,11 +61,11 @@ func TestRegistries(t *testing.T) {
 		strategies := []string{"aws_oidc", "azure_oidc", "generic", "ghcr", "dockerhub", "none"}
 		for _, strategy := range strategies {
 			dir := dag.Directory().WithNewFile("docker_registries/test.yaml", "name: test\nregistry: registry.example.com\nimage_types: [services]\ndefault: true\nauth_strategy: "+strategy+"\nbase_paths:\n  services: svc\n")
-			registries, err := loadRegistries(ctx, dir, schemas)
+			registries, err := loadDocuments(ctx, dir, schemas, "docker_registries")
 			if err != nil {
 				t.Fatalf("Expected auth strategy %s to be valid, got error: %s", strategy, err)
 			}
-			if len(registries) != 1 || string(registries[0].AuthStrategy) != strategy {
+			if len(registries) != 1 || str(registries[0], "auth_strategy") != strategy {
 				t.Fatalf("Expected 1 registry with auth_strategy %s, got %#v", strategy, registries)
 			}
 		}
@@ -73,7 +73,7 @@ func TestRegistries(t *testing.T) {
 
 	t.Run("Rejects registry with port", func(t *testing.T) {
 		dir := dag.Directory().WithNewFile("docker_registries/test.yaml", "name: test\nregistry: registry.example.com:5000\nimage_types: [services]\ndefault: true\nauth_strategy: none\nbase_paths:\n  services: svc\n")
-		_, err := loadRegistries(ctx, dir, schemas)
+		_, err := loadDocuments(ctx, dir, schemas, "docker_registries")
 		if err == nil {
 			t.Fatal("Expected error for registry with port")
 		}
@@ -87,7 +87,7 @@ func TestRegistries(t *testing.T) {
 
 	t.Run("Rejects unknown auth strategy", func(t *testing.T) {
 		dir := dag.Directory().WithNewFile("docker_registries/test.yaml", "name: test\nregistry: registry.example.com\nimage_types: [services]\ndefault: true\nauth_strategy: typo\nbase_paths:\n  services: svc\n")
-		_, err := loadRegistries(ctx, dir, schemas)
+		_, err := loadDocuments(ctx, dir, schemas, "docker_registries")
 		if err == nil {
 			t.Fatal("Expected error for unknown auth strategy")
 		}
@@ -101,7 +101,7 @@ func TestRegistries(t *testing.T) {
 
 	t.Run("Rejects missing required fields instead of silently dropping", func(t *testing.T) {
 		dir := dag.Directory().WithNewFile("docker_registries/test.yaml", "name: test\nregistry: registry.example.com\nimage_types: [services]\nauth_strategy: none\nbase_paths:\n  services: svc\n")
-		_, err := loadRegistries(ctx, dir, schemas)
+		_, err := loadDocuments(ctx, dir, schemas, "docker_registries")
 		if err == nil {
 			t.Fatal("Expected error for missing default")
 		}
@@ -115,7 +115,7 @@ func TestRegistries(t *testing.T) {
 
 	t.Run("Rejects missing base_paths.services", func(t *testing.T) {
 		dir := dag.Directory().WithNewFile("docker_registries/test.yaml", "name: test\nregistry: registry.example.com\nimage_types: [services]\ndefault: true\nauth_strategy: none\nbase_paths:\n  charts: c\n")
-		_, err := loadRegistries(ctx, dir, schemas)
+		_, err := loadDocuments(ctx, dir, schemas, "docker_registries")
 		if err == nil {
 			t.Fatal("Expected error for missing base_paths.services")
 		}
