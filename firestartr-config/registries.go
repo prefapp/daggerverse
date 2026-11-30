@@ -4,8 +4,6 @@ import (
 	"context"
 	"dagger/firestartr-config/internal/dagger"
 	"fmt"
-
-	"gopkg.in/yaml.v3"
 )
 
 func loadRegistries(ctx context.Context, firestartrDir *dagger.Directory, schemas *schemaProvider) ([]Registry, error) {
@@ -27,8 +25,8 @@ func loadRegistries(ctx context.Context, firestartrDir *dagger.Directory, schema
 		}
 
 		reg := Registry{}
-		if err := yaml.Unmarshal([]byte(fileContent), &reg); err != nil {
-			return nil, fmt.Errorf("failed to decode %s: %w", filePath, err)
+		if err := schemas.decodeStrict(filePath, "docker_registries", fileContent, &reg); err != nil {
+			return nil, err
 		}
 
 		registries = append(registries, reg)

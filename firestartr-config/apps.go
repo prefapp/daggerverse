@@ -4,8 +4,6 @@ import (
 	"context"
 	"dagger/firestartr-config/internal/dagger"
 	"fmt"
-
-	"gopkg.in/yaml.v3"
 )
 
 func loadApps(
@@ -31,8 +29,8 @@ func loadApps(
 		}
 
 		app := FirestartrApp{}
-		if err := yaml.Unmarshal([]byte(fileContent), &app); err != nil {
-			return nil, fmt.Errorf("failed to decode %s: %w", filePath, err)
+		if err := schemas.decodeStrict(filePath, "apps", fileContent, &app); err != nil {
+			return nil, err
 		}
 
 		applications = append(applications, app)

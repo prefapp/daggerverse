@@ -4,8 +4,6 @@ import (
 	"context"
 	"dagger/firestartr-config/internal/dagger"
 	"fmt"
-
-	"gopkg.in/yaml.v3"
 )
 
 func loadRepositories(ctx context.Context, firestartrDir *dagger.Directory, schemas *schemaProvider) ([]Repository, error) {
@@ -27,8 +25,8 @@ func loadRepositories(ctx context.Context, firestartrDir *dagger.Directory, sche
 		}
 
 		repo := Repository{}
-		if err := yaml.Unmarshal([]byte(fileContent), &repo); err != nil {
-			return nil, fmt.Errorf("failed to decode %s: %w", filePath, err)
+		if err := schemas.decodeStrict(filePath, "helm_repositories", fileContent, &repo); err != nil {
+			return nil, err
 		}
 
 		repositories = append(repositories, repo)

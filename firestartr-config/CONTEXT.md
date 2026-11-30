@@ -57,7 +57,7 @@ go generate ./...
 
 ### Runtime behavior
 
-Validation uses the selected `schemaVersion`/`schemaBaseURL`; decoding always targets the pinned types after validation succeeds. If a selected schema (e.g. `latest`) diverges incompatibly from the pinned shape, validation or decoding may fail with an actionable diagnostic instead of silently dropping required data.
+Validation uses the selected `schemaVersion`/`schemaBaseURL`; decoding always targets the pinned types after validation succeeds, and is strict (`KnownFields(true)`). A document that is valid against the selected schema (e.g. `latest` or a `schemaDirectory`) but uses a field the pinned types do not have fails with an actionable diagnostic naming the file, contract and field, instead of having that field silently dropped. Use the pinned `schemaVersion` or regenerate the types.
 
 ## Language
 

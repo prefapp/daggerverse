@@ -314,6 +314,20 @@ func (p *schemaProvider) validateDocument(ctx context.Context, contract string, 
 	return doc, nil
 }
 
+// decodeStrict decodes an already schema-validated YAML document into out and
+// rejects fields the generated models do not know. Without this, a selected
+// schema (schemaDirectory or another schemaVersion) that requires a field
+// missing from the pinned models would pass validation and have that field
+// silently dropped.
+func (p *schemaProvider) decodeStrict(filePath, contract, yamlContent string, out interface{}) error {
+	dec := yaml.NewDecoder(strings.NewReader(yamlContent))
+	dec.KnownFields(true)
+	if err := dec.Decode(out); err != nil {
+		return fmt.Errorf("failed to decode %s (%s schema, %s): %w; the document is valid against the selected schema but uses fields unknown to the pinned models (%s), use the pinned schemaVersion or regenerate types_gen.go", filePath, contract, p.sourceDescription(), err, DefaultSchemaVersion)
+	}
+	return nil
+}
+
 func listConfigFiles(ctx context.Context, dir interface {
 	Glob(context.Context, string) ([]string, error)
 }, subdir string) ([]string, error) {

@@ -4,8 +4,6 @@ import (
 	"context"
 	"dagger/firestartr-config/internal/dagger"
 	"fmt"
-
-	"gopkg.in/yaml.v3"
 )
 
 func loadPlatforms(ctx context.Context, firestartrDir *dagger.Directory, schemas *schemaProvider) ([]Platform, error) {
@@ -27,8 +25,8 @@ func loadPlatforms(ctx context.Context, firestartrDir *dagger.Directory, schemas
 		}
 
 		p := Platform{}
-		if err := yaml.Unmarshal([]byte(fileContent), &p); err != nil {
-			return nil, fmt.Errorf("failed to decode %s: %w", filePath, err)
+		if err := schemas.decodeStrict(filePath, "platforms", fileContent, &p); err != nil {
+			return nil, err
 		}
 
 		platforms = append(platforms, p)
