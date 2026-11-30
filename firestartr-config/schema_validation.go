@@ -1,19 +1,11 @@
 package main
 
 import (
-	"archive/tar"
-	"bytes"
-	"compress/gzip"
 	"context"
-	"crypto/sha1"
-	"crypto/sha256"
-	"crypto/sha512"
 	"dagger/firestartr-config/internal/dagger"
-	"encoding/base64"
-	"encoding/hex"
+	"dagger/firestartr-config/internal/npmschemas"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"path"
 	"path/filepath"
@@ -27,15 +19,14 @@ import (
 )
 
 const (
-	DefaultSchemaVersion = "v3.2.0"
-
+	DefaultSchemaVersion = npmschemas.DefaultVersion
 	// DefaultSchemaPackage is the npm package that publishes dot-firestartr schemas.
-	DefaultSchemaPackage = "@firestartr/firestartr-claims_schemas"
+	DefaultSchemaPackage = npmschemas.DefaultPackage
 	// DefaultSchemaRegistry is the default npm registry base URL.
-	DefaultSchemaRegistry = "https://registry.npmjs.org"
+	DefaultSchemaRegistry = npmschemas.DefaultRegistry
 )
 
-var contractNames = []string{"apps", "platforms", "docker_registries", "helm_repositories"}
+var contractNames = npmschemas.Contracts
 
 type schemaSourceKind string
 
@@ -108,12 +99,12 @@ func newSchemaProvider(version, base string, dir *dagger.Directory) (*schemaProv
 		p.kind = schemaSourceNPM
 		p.registry = DefaultSchemaRegistry
 		p.pkg = DefaultSchemaPackage
-		p.npmVersion = normalizeNPMVersion(version)
+		p.npmVersion = npmschemas.NormalizeVersion(version)
 	case strings.HasPrefix(base, "npm+http://") || strings.HasPrefix(base, "npm+https://"):
 		p.kind = schemaSourceNPM
 		p.registry = strings.TrimRight(strings.TrimPrefix(base, "npm+"), "/")
 		p.pkg = DefaultSchemaPackage
-		p.npmVersion = normalizeNPMVersion(version)
+		p.npmVersion = npmschemas.NormalizeVersion(version)
 	case strings.HasPrefix(base, "http://") || strings.HasPrefix(base, "https://"):
 		p.kind = schemaSourceRawHTTP
 		p.rawBase = strings.TrimRight(base, "/")
@@ -122,21 +113,6 @@ func newSchemaProvider(version, base string, dir *dagger.Directory) (*schemaProv
 	}
 
 	return p, nil
-}
-
-func normalizeNPMVersion(v string) string {
-	// npm semver versions do not use a leading "v"; dist-tags (e.g. latest) pass through.
-	if strings.HasPrefix(v, "v") && len(v) > 1 {
-		if v[1] >= '0' && v[1] <= '9' {
-			return strings.TrimPrefix(v, "v")
-		}
-	}
-	return v
-}
-
-func encodeNPMPackage(name string) string {
-	// Scoped packages must have '/' encoded as %2f in registry URLs.
-	return strings.ReplaceAll(name, "/", "%2f")
 }
 
 func (p *schemaProvider) schemaSource(contract string) string {
@@ -270,203 +246,24 @@ func (p *schemaProvider) ensureNPMLoaded(ctx context.Context) error {
 	return nil
 }
 
-type npmPackageMetadata struct {
-	Version string `json:"version"`
-	Dist    struct {
-		Tarball   string `json:"tarball"`
-		Integrity string `json:"integrity"`
-		Shasum    string `json:"shasum"`
-	} `json:"dist"`
-}
-
 func (p *schemaProvider) loadFromNPM(ctx context.Context) error {
-	metadataURL := fmt.Sprintf("%s/%s/%s", strings.TrimRight(p.registry, "/"), encodeNPMPackage(p.pkg), p.npmVersion)
+	res, err := npmschemas.Fetch(ctx, p.client, p.registry, p.pkg, p.requested)
 	p.mu.Lock()
-	p.metadataURL = metadataURL
-	p.mu.Unlock()
-
-	metaBytes, err := p.fetchHTTP(ctx, metadataURL)
+	defer p.mu.Unlock()
+	p.metadataURL = res.MetadataURL
+	p.tarballURL = res.TarballURL
+	p.resolved = res.Resolved
 	if err != nil {
-		return fmt.Errorf("failed to resolve npm schema package %s@%s from registry %s (metadata %s): %w", p.pkg, p.requested, p.registry, metadataURL, err)
+		return err
 	}
-
-	var meta npmPackageMetadata
-	if err := json.Unmarshal(metaBytes, &meta); err != nil {
-		return fmt.Errorf("failed to parse npm package metadata for %s@%s (metadata %s): %w", p.pkg, p.requested, metadataURL, err)
-	}
-	if meta.Dist.Tarball == "" {
-		return fmt.Errorf("npm package metadata for %s@%s (metadata %s) is missing dist.tarball", p.pkg, p.requested, metadataURL)
-	}
-
-	p.mu.Lock()
-	p.resolved = meta.Version
-	p.tarballURL = meta.Dist.Tarball
-	p.mu.Unlock()
-
-	tarball, err := p.fetchHTTP(ctx, meta.Dist.Tarball)
-	if err != nil {
-		return fmt.Errorf("failed to download npm schema tarball for %s@%s (tarball %s): %w", p.pkg, displayResolved(p.requested, meta.Version), meta.Dist.Tarball, err)
-	}
-
-	if err := verifyNPMIntegrity(tarball, meta.Dist.Integrity, meta.Dist.Shasum); err != nil {
-		return fmt.Errorf("failed to verify npm schema tarball for %s@%s (tarball %s): %w", p.pkg, displayResolved(p.requested, meta.Version), meta.Dist.Tarball, err)
-	}
-
-	schemas, err := extractDotFirestartrSchemas(tarball)
-	if err != nil {
-		return fmt.Errorf("failed to extract dot-firestartr schemas from npm package %s@%s (tarball %s): %w", p.pkg, displayResolved(p.requested, meta.Version), meta.Dist.Tarball, err)
-	}
-
-	for _, contract := range contractNames {
-		if _, ok := schemas[contract]; !ok {
-			return fmt.Errorf("npm package %s@%s (tarball %s) is missing contract schema dot-firestartr/%s.schema.json", p.pkg, displayResolved(p.requested, meta.Version), meta.Dist.Tarball, contract)
-		}
-	}
-
-	p.mu.Lock()
-	for k, v := range schemas {
+	for k, v := range res.Schemas {
 		p.raw[k] = v
 	}
-	p.mu.Unlock()
-
 	return nil
-}
-
-func displayResolved(requested, resolved string) string {
-	if resolved == "" || resolved == requested || resolved == normalizeNPMVersion(requested) {
-		return requested
-	}
-	return fmt.Sprintf("%s (resolved %s)", requested, resolved)
 }
 
 func (p *schemaProvider) fetchHTTP(ctx context.Context, url string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := p.client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		if len(body) > 0 {
-			return nil, fmt.Errorf("unexpected HTTP status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
-		}
-		return nil, fmt.Errorf("unexpected HTTP status %d", resp.StatusCode)
-	}
-	return io.ReadAll(resp.Body)
-}
-
-func verifyNPMIntegrity(data []byte, integrity, shasum string) error {
-	integrity = strings.TrimSpace(integrity)
-	if integrity != "" {
-		return verifySRI(data, integrity)
-	}
-	shasum = strings.TrimSpace(shasum)
-	if shasum == "" {
-		return fmt.Errorf("missing dist.integrity and dist.shasum")
-	}
-	sum := sha1.Sum(data)
-	got := hex.EncodeToString(sum[:])
-	if !strings.EqualFold(got, shasum) {
-		return fmt.Errorf("sha1 integrity mismatch: expected %s, got %s", shasum, got)
-	}
-	return nil
-}
-
-func verifySRI(data []byte, integrity string) error {
-	parts := strings.Fields(integrity)
-	if len(parts) == 0 {
-		return fmt.Errorf("empty integrity value")
-	}
-	var verified bool
-	var errs []string
-	for _, part := range parts {
-		alg, val, ok := strings.Cut(part, "-")
-		if !ok || val == "" {
-			errs = append(errs, fmt.Sprintf("malformed integrity entry %q", part))
-			continue
-		}
-		switch strings.ToLower(alg) {
-		case "sha512":
-			h := sha512.Sum512(data)
-			if base64.StdEncoding.EncodeToString(h[:]) == val || base64.RawStdEncoding.EncodeToString(h[:]) == val {
-				verified = true
-			} else {
-				errs = append(errs, "sha512 mismatch")
-			}
-		case "sha256":
-			h := sha256Bytes(data)
-			if base64.StdEncoding.EncodeToString(h) == val || base64.RawStdEncoding.EncodeToString(h) == val {
-				verified = true
-			} else {
-				errs = append(errs, "sha256 mismatch")
-			}
-		case "sha1":
-			h := sha1.Sum(data)
-			if base64.StdEncoding.EncodeToString(h[:]) == val || base64.RawStdEncoding.EncodeToString(h[:]) == val {
-				verified = true
-			} else {
-				errs = append(errs, "sha1 mismatch")
-			}
-		default:
-			errs = append(errs, fmt.Sprintf("unsupported integrity algorithm %q", alg))
-		}
-	}
-	if verified {
-		return nil
-	}
-	if len(errs) == 0 {
-		return fmt.Errorf("no supported integrity hashes found")
-	}
-	return fmt.Errorf("integrity verification failed: %s", strings.Join(errs, "; "))
-}
-
-func extractDotFirestartrSchemas(tarball []byte) (map[string][]byte, error) {
-	gz, err := gzip.NewReader(bytes.NewReader(tarball))
-	if err != nil {
-		return nil, err
-	}
-	defer gz.Close()
-
-	tr := tar.NewReader(gz)
-	out := map[string][]byte{}
-	prefix := "package/dot-firestartr/"
-
-	for {
-		hdr, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return nil, err
-		}
-		if hdr == nil {
-			continue
-		}
-		name := strings.TrimPrefix(hdr.Name, "./")
-		if !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, ".schema.json") {
-			continue
-		}
-		contract := strings.TrimSuffix(strings.TrimPrefix(name, prefix), ".schema.json")
-		if hdr.Typeflag != tar.TypeReg && hdr.Typeflag != 0 {
-			continue
-		}
-		b, err := io.ReadAll(tr)
-		if err != nil {
-			return nil, fmt.Errorf("failed to read %s: %w", name, err)
-		}
-		for _, c := range contractNames {
-			if c == contract {
-				out[contract] = b
-				break
-			}
-		}
-	}
-
-	return out, nil
+	return npmschemas.Get(ctx, p.client, url)
 }
 
 func normalizeDraftSchema(data []byte) []byte {
@@ -537,9 +334,4 @@ func listConfigFiles(ctx context.Context, dir interface {
 	}
 	sort.Strings(files)
 	return files, nil
-}
-
-func sha256Bytes(data []byte) []byte {
-	h := sha256.Sum256(data)
-	return h[:]
 }

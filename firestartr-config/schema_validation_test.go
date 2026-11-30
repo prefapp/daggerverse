@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha1"
 	"crypto/sha512"
+	"dagger/firestartr-config/internal/npmschemas"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -155,7 +156,7 @@ func newNPMTestServer(t *testing.T, npmVersion, resolvedVersion string, tarball 
 	t.Helper()
 	s := &npmTestServer{}
 	mux := http.NewServeMux()
-	pkgPath := "/" + encodeNPMPackage(DefaultSchemaPackage) + "/" + npmVersion
+	pkgPath := "/" + npmschemas.EncodePackage(DefaultSchemaPackage) + "/" + npmVersion
 	tarballPath := "/pkg.tgz"
 
 	mux.HandleFunc(pkgPath, func(w http.ResponseWriter, r *http.Request) {

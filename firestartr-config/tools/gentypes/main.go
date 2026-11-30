@@ -2,13 +2,18 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"go/format"
+	"net/http"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
+	"time"
+
+	"dagger/firestartr-config/internal/npmschemas"
 )
 
 type schema struct {
@@ -67,7 +72,17 @@ var (
 )
 
 func main() {
-	base := filepath.Join("testdata", "dot-firestartr", "v3.2.0")
+	version := flag.String("version", npmschemas.DefaultVersion, "schema release to generate types from")
+	registry := flag.String("registry", npmschemas.DefaultRegistry, "npm registry base URL")
+	out := flag.String("out", "types_gen.go", "output file")
+	flag.Parse()
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	res, err := npmschemas.Fetch(ctx, &http.Client{Timeout: 30 * time.Second}, *registry, npmschemas.DefaultPackage, *version)
+	if err != nil {
+		fail(err)
+	}
 	contracts := []string{"apps", "docker_registries", "helm_repositories", "platforms"}
 
 	var buf bytes.Buffer
@@ -78,10 +93,7 @@ func main() {
 	var authEnum []string
 
 	for _, c := range contracts {
-		b, err := os.ReadFile(filepath.Join(base, c+".schema.json"))
-		if err != nil {
-			fail(err)
-		}
+		b := res.Schemas[c]
 		var s schema
 		if err := json.Unmarshal(b, &s); err != nil {
 			fail(fmt.Errorf("%s: %w", c, err))
@@ -111,12 +123,12 @@ func main() {
 		emitType(&buf, td)
 	}
 
-	out, err := format.Source(buf.Bytes())
+	formatted, err := format.Source(buf.Bytes())
 	if err != nil {
-		_ = os.WriteFile("types_gen.go", buf.Bytes(), 0o644)
+		_ = os.WriteFile(*out, buf.Bytes(), 0o644)
 		fail(fmt.Errorf("format: %w", err))
 	}
-	if err := os.WriteFile("types_gen.go", out, 0o644); err != nil {
+	if err := os.WriteFile(*out, formatted, 0o644); err != nil {
 		fail(err)
 	}
 }

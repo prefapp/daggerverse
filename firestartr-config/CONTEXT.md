@@ -34,9 +34,9 @@ Runtime schemas are resolved from the `@firestartr/firestartr-claims_schemas` np
 
 ## Schema-derived types
 
-Contract model types (`FirestartrApp`, `FirestartrService`, `Registry`, `BasePaths`, `Repository`, `Platform`, `AllowedClaim`, `AuthStrategy`) are **generated from the pinned `v3.2.0` schema snapshot** and must not be hand-edited.
+Contract model types (`FirestartrApp`, `FirestartrService`, `Registry`, `BasePaths`, `Repository`, `Platform`, `AllowedClaim`, `AuthStrategy`) are **generated from the pinned `v3.2.0` release of the `@firestartr/firestartr-claims_schemas` npm package** (the single source of truth for the schemas) and must not be hand-edited.
 
-- Source snapshot: `testdata/dot-firestartr/v3.2.0/*.schema.json`
+- Source: npm package `@firestartr/firestartr-claims_schemas@<DefaultSchemaVersion>`, fetched and integrity-checked by `internal/npmschemas` (shared with the runtime resolver). No copy of the schemas is committed.
 - Generator: `tools/gentypes` (invoked via `generate.go` / `go:generate`)
 - Generated output: `types_gen.go`
 
@@ -48,7 +48,7 @@ go generate ./...
 dagger develop
 ```
 
-When bumping the default pinned schema version, update the snapshot in `testdata/dot-firestartr/<version>/`, update `DefaultSchemaVersion`/generator inputs, regenerate types, and run tests. Runtime validation always uses the explicitly selected `schemaVersion`/`schemaBaseURL`; decoding targets the generated (pinned) types after successful validation. If a selected schema (e.g. `latest`) diverges incompatibly from the pinned/generated shape, validation/decoding may fail with an actionable diagnostic rather than silently dropping required data.
+When bumping the default pinned schema version, change `npmschemas.DefaultVersion`, run `go generate ./...` and commit `types_gen.go`. `TestGeneratedTypesUpToDate` fails if the committed types drift from the pinned npm release. Tests (and the generator) need network access to npm or a mirror; test schemas are cached in the gitignored `testdata/` directory. Runtime validation always uses the explicitly selected `schemaVersion`/`schemaBaseURL`; decoding targets the generated (pinned) types after successful validation. If a selected schema (e.g. `latest`) diverges incompatibly from the pinned/generated shape, validation/decoding may fail with an actionable diagnostic rather than silently dropping required data.
 
 ## Language
 
