@@ -63,6 +63,23 @@ type firestartrRepository struct {
 	URL  string `json:"url"`
 }
 
+const ociScheme = "oci://"
+
+// helmRepoFromURL builds a HelmRepo from a helm_repositories entry. Helmfile
+// adds the oci:// scheme itself for OCI repositories, so the scheme is
+// stripped from the URL and Oci is set instead.
+func helmRepoFromURL(name, url string) HelmRepo {
+	if strings.HasPrefix(url, ociScheme) {
+		return HelmRepo{
+			Name: name,
+			Url:  strings.TrimPrefix(url, ociScheme),
+			Oci:  true,
+		}
+	}
+
+	return HelmRepo{Name: name, Url: url}
+}
+
 /*
 getHelmReposFromFirestartrConfig collects all Helm repository configurations
 from the Firestartr config directory and returns them as a slice of HelmRepo.
@@ -149,11 +166,7 @@ func (m *HydrateKubernetes) getHelmReposFromFirestartrConfig(
 
 		if repositoryName == repo.Name {
 
-			helmRepos = append(helmRepos, HelmRepo{
-				Name: repo.Name,
-				Url:  repo.URL,
-				Oci:  false,
-			})
+			helmRepos = append(helmRepos, helmRepoFromURL(repo.Name, repo.URL))
 		}
 	}
 
