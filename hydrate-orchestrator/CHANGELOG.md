@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.5.0](https://github.com/prefapp/daggerverse/compare/hydrate-orchestrator-v6.4.4...hydrate-orchestrator-v6.5.0) (2026-12-03)
+
+
+### Features
+
+* **hydrate-orchestrator:** update docker image tag and reference to new registry ([#512](https://github.com/prefapp/daggerverse/issues/512)) ([866003b](https://github.com/prefapp/daggerverse/commit/866003b6f2f0010c99d3a5cb442addc64a762bf1))
+
 ## [6.4.4](https://github.com/prefapp/daggerverse/compare/hydrate-orchestrator-v6.4.3...hydrate-orchestrator-v6.4.4) (2026-10-26)
 
 
