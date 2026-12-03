@@ -1,84 +1,94 @@
-// A generated module for FirestartrConfig functions
-//
-// This module has been generated via dagger init and serves as a reference to
-// basic module structure as you get started with Dagger.
-//
-// Two functions have been pre-created. You can modify, delete, or add to them,
-// as needed. They demonstrate usage of arguments and return types using simple
-// echo and grep commands. The functions can be called from the dagger CLI or
-// from one of the SDKs.
-//
-// The first line in this comment block is a short description line and the
-// rest is a long description with more detail on the module's purpose or usage,
-// if appropriate. All modules should have a short description.
-
 package main
 
 import (
 	"context"
 	"dagger/firestartr-config/internal/dagger"
+	"encoding/json"
+	"fmt"
 )
 
+// FirestartrConfig holds the schema-validated contents of a .firestartr
+// directory. Each list is a JSON array of the documents as written in the
+// config files; callers parse only the properties they need.
 type FirestartrConfig struct {
-	Apps             []FirestartrApp
-	Registries       []Registry
-	Repositories     []Repository
-	Platforms        []Platform
 	DotFirestartrDir *dagger.Directory
+	// JSON array of the validated apps/*.yaml documents.
+	Apps string
+	// JSON array of the validated docker_registries/*.yaml documents.
+	Registries string
+	// JSON array of the validated helm_repositories/*.yaml documents.
+	Repositories string
+	// JSON array of the validated platforms/*.yaml documents.
+	Platforms string
 }
 
 func New(
-
 	ctx context.Context,
 
-	// The path to the values directory, where the helm values are stored
+	// The path to the .firestartr directory
 	dotFirestartr *dagger.Directory,
 
+	// Schema release to validate against: a major line such as "v3" (newest
+	// stable 3.x), an exact version such as "v3.2.0", or a dist-tag such as
+	// "latest". Also the <schemaVersion> path segment for directory and raw
+	// HTTP sources.
+	// +optional
+	// +default="v3"
+	schemaVersion string,
+
+	// Schema source selector when schemaDirectory is not provided:
+	// empty or "npm" resolves the @firestartr/firestartr-claims_schemas package
+	// from the npm registry, "npm+http(s)://..." resolves it from a registry
+	// mirror, and an HTTP(S) URL is a raw schema file base serving
+	// <schemaVersion>/<contract>.schema.json. For offline/pre-fetched schemas,
+	// pass schemaDirectory instead.
+	// +optional
+	schemaBaseURL string,
+
+	// Optional directory containing pre-fetched schemas at
+	// <schemaVersion>/<contract>.schema.json, read via the Dagger API. When
+	// provided, it takes precedence over schemaBaseURL (portable offline fallback).
+	// +optional
+	schemaDirectory *dagger.Directory,
+
 ) (*FirestartrConfig, error) {
-
-
-	registries, err := loadRegistries(ctx, dotFirestartr)
-
+	schemas, err := newSchemaProvider(schemaVersion, schemaBaseURL, schemaDirectory)
 	if err != nil {
-
 		return nil, err
-
 	}
 
-	repositories, err := loadRepositories(ctx, dotFirestartr)
-
-	if err != nil {
-
-		return nil, err
-
+	config := &FirestartrConfig{DotFirestartrDir: dotFirestartr}
+	for contract, target := range map[string]*string{
+		"docker_registries": &config.Registries,
+		"helm_repositories": &config.Repositories,
+		"apps":              &config.Apps,
+		"platforms":         &config.Platforms,
+	} {
+		docs, err := loadDocuments(ctx, dotFirestartr, schemas, contract)
+		if err != nil {
+			return nil, err
+		}
+		encoded, err := json.Marshal(docs)
+		if err != nil {
+			return nil, fmt.Errorf("failed to encode %s documents: %w", contract, err)
+		}
+		*target = string(encoded)
 	}
 
-	apps, appsErr := loadApps(ctx, dotFirestartr)
+	return config, nil
+}
 
-	if appsErr != nil {
-
-		return nil, appsErr
-
+// FindPlatformByName returns the platform document with the given name as JSON.
+func (m *FirestartrConfig) FindPlatformByName(name string) (string, error) {
+	var platforms []document
+	if err := json.Unmarshal([]byte(m.Platforms), &platforms); err != nil {
+		return "", fmt.Errorf("failed to decode platforms: %w", err)
 	}
-
-	platforms, platformsErr := loadPlatforms(ctx, dotFirestartr)
-
-	if platformsErr != nil {
-
-		return nil, platformsErr
-
+	for _, platform := range platforms {
+		if platform["name"] == name {
+			encoded, err := json.Marshal(platform)
+			return string(encoded), err
+		}
 	}
-
-	return &FirestartrConfig{
-
-		DotFirestartrDir: dotFirestartr,
-
-		Registries: registries,
-
-		Repositories: repositories,
-
-		Apps: apps,
-
-		Platforms: platforms,
-	}, nil
+	return "", fmt.Errorf("platform %q not found", name)
 }

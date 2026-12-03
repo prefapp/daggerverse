@@ -11,6 +11,22 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
+// firestartrPlatform and firestartrAllowedClaim are the parts of a
+// platforms/*.yaml document this module reads. The firestartr-config module
+// validates the full document against the schema.
+type firestartrPlatform struct {
+	Name          string                   `json:"name"`
+	Tenants       []string                 `json:"tenants"`
+	Envs          []string                 `json:"envs"`
+	AllowedClaims []firestartrAllowedClaim `json:"allowedClaims"`
+}
+
+type firestartrAllowedClaim struct {
+	ResourceTypes []string `json:"resourceTypes"`
+	Providers     []string `json:"providers"`
+	Backend       string   `json:"backend"`
+}
+
 type Context struct {
 	Providers []Provider `json:"providers"`
 	Backend   Backend    `json:"backend"`
@@ -200,7 +216,7 @@ func (m *HydrateTfworkspaces) FindProvidersBy(
 
 ) (*Context, error) {
 
-	platforms, err := dag.
+	platformsJSON, err := dag.
 		FirestartrConfig(m.DotFirestartrDir).
 		Platforms(ctx)
 
@@ -210,45 +226,29 @@ func (m *HydrateTfworkspaces) FindProvidersBy(
 
 	}
 
+	var platforms []firestartrPlatform
+
+	if err := json.Unmarshal([]byte(platformsJSON), &platforms); err != nil {
+
+		return nil, fmt.Errorf("failed to decode platforms from the firestartr config: %w", err)
+
+	}
+
 	var context *Context
 
 	for _, p := range platforms {
 
-		pName, err := p.Name(ctx)
+		if p.Name == "" {
 
-		if err != nil {
-
-			return nil, err
+			return nil, fmt.Errorf("a platform in the firestartr config is missing name: %+v", p)
 
 		}
 
-		pTenants, err := p.Tenants(ctx)
+		if p.Name == platform && slices.Contains(p.Tenants, tenant) && slices.Contains(p.Envs, env) {
 
-		if err != nil {
+			var err error
 
-			return nil, err
-
-		}
-
-		pEnvs, err := p.Envs(ctx)
-
-		if err != nil {
-
-			return nil, err
-
-		}
-
-		pAllowedClaims, err := p.AllowedClaims(ctx)
-
-		if err != nil {
-
-			return nil, err
-
-		}
-
-		if pName == platform && slices.Contains(pTenants, tenant) && slices.Contains(pEnvs, env) {
-
-			context, err = getContext(ctx, resourceType, pAllowedClaims)
+			context, err = getContext(resourceType, p.AllowedClaims)
 
 			if err != nil {
 
@@ -264,7 +264,7 @@ func (m *HydrateTfworkspaces) FindProvidersBy(
 
 		} else {
 
-			fmt.Printf("Skipping platform %s\n", pName)
+			fmt.Printf("Skipping platform %s\n", p.Name)
 
 		}
 
@@ -275,11 +275,9 @@ func (m *HydrateTfworkspaces) FindProvidersBy(
 
 func getContext(
 
-	ctx context.Context,
-
 	resourceType string,
 
-	allowedClaims []dagger.FirestartrConfigAllowedClaim,
+	allowedClaims []firestartrAllowedClaim,
 
 ) (*Context, error) {
 
@@ -289,41 +287,17 @@ func getContext(
 
 	for _, allowedClaim := range allowedClaims {
 
-		resourceTypes, err := allowedClaim.ResourceTypes(ctx)
-
-		if err != nil {
-
-			return nil, err
-
-		}
-
-		if slices.Contains(resourceTypes, resourceType) {
+		if slices.Contains(allowedClaim.ResourceTypes, resourceType) {
 
 			fmt.Printf("Found allowed claim for resource type %s\n", resourceType)
 
-			providers, err := allowedClaim.Providers(ctx)
-
-			if err != nil {
-
-				return nil, err
-
-			}
-
-			for _, provider := range providers {
+			for _, provider := range allowedClaim.Providers {
 
 				context.Providers = append(context.Providers, Provider{Name: provider})
 
 			}
 
-			backend, err := allowedClaim.Backend(ctx)
-
-			if err != nil {
-
-				return nil, err
-
-			}
-
-			context.Backend = Backend{Name: backend}
+			context.Backend = Backend{Name: allowedClaim.Backend}
 
 			return context, nil
 

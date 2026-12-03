@@ -11,6 +11,26 @@ import (
 
 var TEST_IMAGE_TAGS = []string{"latest", "v0.170.1", "v1.1.0"}
 
+func TestHelmRepoFromURL(t *testing.T) {
+	tests := []struct {
+		name string
+		url  string
+		want HelmRepo
+	}{
+		{"https", "https://charts.example.com", HelmRepo{Name: "r", Url: "https://charts.example.com"}},
+		{"http", "http://charts.example.com", HelmRepo{Name: "r", Url: "http://charts.example.com"}},
+		{"oci", "oci://registry.example.com/charts", HelmRepo{Name: "r", Url: "registry.example.com/charts", Oci: true}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := helmRepoFromURL("r", tt.url); got != tt.want {
+				t.Errorf("helmRepoFromURL() = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestRenderAppsCanRenderNewImages(t *testing.T) {
 
 	for _, imageTag := range TEST_IMAGE_TAGS {
