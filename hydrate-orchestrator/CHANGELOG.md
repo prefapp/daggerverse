@@ -1,5 +1,17 @@
 # Changelog
 
+## [6.6.0](https://github.com/prefapp/daggerverse/compare/hydrate-orchestrator-v6.5.0...hydrate-orchestrator-v6.6.0) (2026-12-07)
+
+
+### Features
+
+* use npm schema package as schema source of truth ([#509](https://github.com/prefapp/daggerverse/issues/509)) ([5f57278](https://github.com/prefapp/daggerverse/commit/5f57278e4be3e1f52247e7140efd620bc527b84f))
+
+
+### Bug Fixes
+
+* **hydrate-orchestrator:** follow redirects and fail on HTTP errors when downloading remoteArtifacts ([#516](https://github.com/prefapp/daggerverse/issues/516)) ([c14374b](https://github.com/prefapp/daggerverse/commit/c14374b1755f739e5c9f5efe094058ccbad9f211))
+
 ## [6.5.0](https://github.com/prefapp/daggerverse/compare/hydrate-orchestrator-v6.4.4...hydrate-orchestrator-v6.5.0) (2026-12-03)
 
 
