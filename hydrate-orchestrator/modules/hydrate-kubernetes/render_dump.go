@@ -136,6 +136,9 @@ func (m *HydrateKubernetes) DumpSysAppRenderToWetDir(
 			withRemotesArtifacts, err := m.Container.
 				WithExec([]string{
 					"curl",
+					// -f: fail on HTTP errors instead of saving the error body.
+					// -L: follow redirects (e.g. GitHub release assets answer with a 302).
+					"-fsSL",
 					"-o",
 					"/tmp/" + remoteArtifact.Filename, remoteArtifact.URL}).
 				Sync(ctx)
@@ -271,6 +274,9 @@ func (m *HydrateKubernetes) DumpAppRenderToWetDir(
 			withRemotesArtifacts, err := m.Container.
 				WithExec([]string{
 					"curl",
+					// -f: fail on HTTP errors instead of saving the error body.
+					// -L: follow redirects (e.g. GitHub release assets answer with a 302).
+					"-fsSL",
 					"-o",
 					"/tmp/" + remoteArtifact.Filename, remoteArtifact.URL}).
 				Sync(ctx)
