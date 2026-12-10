@@ -22,7 +22,15 @@ func (m *FirestartrBootstrap) AddArgoCDSecrets(
 	var sysSvcsOrg, argoSecretsFilePath string
 	var appIdSecretRef, installationIdSecretRef, pemSecretRef string
 
-	if m.isDedicatedDeployment() {
+	if m.isDedicatedAWS() {
+		sysSvcsOrg = m.Bootstrap.Org
+		argoSecretsFilePath = fmt.Sprintf("kubernetes-sys-services/%s/argo-configuration-secrets/values.yaml", m.Bootstrap.deploymentPlatform())
+		// AWS Parameter Store hierarchical paths, as in the dedicated values
+		refs := ssmGithubAppRefs(m.Bootstrap.ssmPrefix(), m.Bootstrap.Customer, "argocd", m.GhOrgLowerCase)
+		appIdSecretRef = refs.GithubAppId
+		installationIdSecretRef = refs.GithubAppInstallationId
+		pemSecretRef = refs.GithubAppPem
+	} else if m.isDedicatedDeployment() {
 		sysSvcsOrg = m.Bootstrap.Org
 		argoSecretsFilePath = fmt.Sprintf("kubernetes-sys-services/%s/argo-configuration-secrets/values.yaml", DeploymentPlatformAKS)
 		// Azure Key Vault dash-delimited names

@@ -320,8 +320,16 @@ execute_step "$ACTION" dagger \
 
 # Apply sys-services on dedicated deployments only
 if grep -q '^deploymentMode: *dedicated' "${BOOTSTRAP_FILE}"; then
-    EXTERNAL_DNS_CLIENT_ID=$(prompt_external_dns_client_id)
-    ACTION=$(prompt_or_auto "Apply sys-services with values to the AKS cluster?" "Applying sys-services with values")
+    SYS_SERVICES_ARGS=()
+    if grep -qE '^[[:space:]]+name:[[:space:]]*"?aws"?[[:space:]]*(#.*)?$' "${CREDENTIALS_FILE}"; then
+        # AWS: external-dns uses the external_dns_role_arn IRSA role
+        TARGET_CLUSTER="EKS"
+    else
+        TARGET_CLUSTER="AKS"
+        EXTERNAL_DNS_CLIENT_ID=$(prompt_external_dns_client_id)
+        SYS_SERVICES_ARGS+=(--external-dns-client-id="${EXTERNAL_DNS_CLIENT_ID}")
+    fi
+    ACTION=$(prompt_or_auto "Apply sys-services with values to the ${TARGET_CLUSTER} cluster?" "Applying sys-services with values")
     execute_step "$ACTION" dagger \
         --bootstrap-file="${BOOTSTRAP_FILE}" \
         --credentials-secret="file:${CREDENTIALS_FILE}" \
@@ -329,7 +337,7 @@ if grep -q '^deploymentMode: *dedicated' "${BOOTSTRAP_FILE}"; then
         --docker-socket=/var/run/docker.sock \
         --kind-svc="tcp://localhost:${PORT}" \
         --kind-cluster-name="${CLUSTER_NAME}" \
-        --external-dns-client-id="${EXTERNAL_DNS_CLIENT_ID}"
+        "${SYS_SERVICES_ARGS[@]}"
 
     if [ "$ACTION" = "continue" ]; then
         wait_for_user

@@ -9,7 +9,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func renderDedicatedArgoCDHierarchy(org string) (map[string]string, error) {
+func renderDedicatedArgoCDHierarchy(org string, platform string, services []dedicatedSysService) (map[string]string, error) {
 	files := make(map[string]string)
 	writeManifest := func(file string, manifest interface{}) error {
 		content, err := yaml.Marshal(manifest)
@@ -45,22 +45,8 @@ func renderDedicatedArgoCDHierarchy(org string) (map[string]string, error) {
 			return nil, err
 		}
 	}
-	services := []struct {
-		Directory string
-		Name      string
-		Namespace string
-	}{
-		{"firestartr", "firestartr", "firestartr"},
-		{"nginx", "ingress-nginx", "ingress-nginx"},
-		{"cert-manager", "cert-manager", "cert-manager"},
-		{"external-dns", "external-dns", "external-dns"},
-		{"argocd", "argocd", "argocd"},
-		{"argo-configuration-secrets", "argocd-configuration-secrets", "argocd"},
-		{"argo-events", "argo-events", "argo-events"},
-		{"argo-workflows", "argo-workflows", "argo-workflows"},
-	}
 	for _, service := range services {
-		sourcePath := fmt.Sprintf("kubernetes-sys-services/%s/%s", DeploymentPlatformAKS, service.Directory)
+		sourcePath := fmt.Sprintf("kubernetes-sys-services/%s/%s", platform, service.Directory)
 		metadata := map[string]interface{}{"name": service.Name, "namespace": "argocd"}
 		project := AppProject{
 			APIVersion: "argoproj.io/v1alpha1",
@@ -78,18 +64,8 @@ func renderDedicatedArgoCDHierarchy(org string) (map[string]string, error) {
 				},
 			},
 		}
-		if service.Name == "ingress-nginx" || service.Name == "cert-manager" || service.Name == "argocd" {
-			project.Spec.ClusterResourceWhitelist = append(project.Spec.ClusterResourceWhitelist,
-				map[string]string{"group": "admissionregistration.k8s.io", "kind": "ValidatingWebhookConfiguration"},
-				map[string]string{"group": "admissionregistration.k8s.io", "kind": "MutatingWebhookConfiguration"},
-			)
-		}
-		if service.Name == "ingress-nginx" {
-			// The ingress-nginx chart creates a cluster-scoped IngressClass by
-			// default; without this the AppProject rejects it during sync.
-			project.Spec.ClusterResourceWhitelist = append(project.Spec.ClusterResourceWhitelist,
-				map[string]string{"group": "networking.k8s.io", "kind": "IngressClass"},
-			)
+		for _, resource := range service.ExtraClusterResources {
+			project.Spec.ClusterResourceWhitelist = append(project.Spec.ClusterResourceWhitelist, resource)
 		}
 		if err := writeManifest(fmt.Sprintf("sys-services/%s/AppProject.%s.yaml", service.Directory, service.Name), project); err != nil {
 			return nil, err
@@ -104,7 +80,7 @@ func renderDedicatedArgoCDHierarchy(org string) (map[string]string, error) {
 					"directories": []interface{}{map[string]string{"path": sourcePath}},
 				}}},
 				"template": map[string]interface{}{
-					"metadata": map[string]string{"name": DeploymentPlatformAKS + "-" + service.Name},
+					"metadata": map[string]string{"name": platform + "-" + service.Name},
 					"spec": map[string]interface{}{
 						"project":     service.Name,
 						"source":      map[string]string{"repoURL": servicesRepo, "path": sourcePath, "targetRevision": "deployment"},
@@ -309,7 +285,7 @@ func (m *FirestartrBootstrap) RenderArgoCDApplications(
 		WithNewFile(pathAppStateInfra, applicationStateInfra).
 		WithNewFile(pathAppStateSecrets, applicationStateSecrets)
 	if m.isDedicatedDeployment() {
-		hierarchy, err := renderDedicatedArgoCDHierarchy(m.Bootstrap.Org)
+		hierarchy, err := renderDedicatedArgoCDHierarchy(m.Bootstrap.Org, m.Bootstrap.deploymentPlatform(), m.dedicatedSysServices())
 		if err != nil {
 			return nil, err
 		}

@@ -32,27 +32,27 @@ type FirestartrBootstrap struct {
 
 // baseTemplates holds the parameter paths with placeholders.
 var baseTemplates = []string{
-	"/firestartr/<client>/fs-<client>-admin/<github_org>/app-installation-id",
-	"/firestartr/<client>/fs-<client>-argocd/<github_org>/app-installation-id",
-	"/firestartr/<client>/fs-<client>-state/<github_org>/app-installation-id",
-	"/firestartr/<client>/fs-<client>-checks/<github_org>/app-installation-id",
-	"/firestartr/<client>/fs-<client>-import/<github_org>/app-installation-id",
+	"<prefix>/fs-<client>-admin/<github_org>/app-installation-id",
+	"<prefix>/fs-<client>-argocd/<github_org>/app-installation-id",
+	"<prefix>/fs-<client>-state/<github_org>/app-installation-id",
+	"<prefix>/fs-<client>-checks/<github_org>/app-installation-id",
+	"<prefix>/fs-<client>-import/<github_org>/app-installation-id",
 
-	"/firestartr/<client>/fs-<client>-admin/pem",
-	"/firestartr/<client>/fs-<client>-argocd/pem",
-	"/firestartr/<client>/fs-<client>-state/pem",
-	"/firestartr/<client>/fs-<client>-checks/pem",
-	"/firestartr/<client>/fs-<client>-import/pem",
+	"<prefix>/fs-<client>-admin/pem",
+	"<prefix>/fs-<client>-argocd/pem",
+	"<prefix>/fs-<client>-state/pem",
+	"<prefix>/fs-<client>-checks/pem",
+	"<prefix>/fs-<client>-import/pem",
 
-	"/firestartr/<client>/fs-<client>-admin/app-id",
-	"/firestartr/<client>/fs-<client>-argocd/app-id",
-	"/firestartr/<client>/fs-<client>-state/app-id",
-	"/firestartr/<client>/fs-<client>-checks/app-id",
-	"/firestartr/<client>/fs-<client>-import/app-id",
+	"<prefix>/fs-<client>-admin/app-id",
+	"<prefix>/fs-<client>-argocd/app-id",
+	"<prefix>/fs-<client>-state/app-id",
+	"<prefix>/fs-<client>-checks/app-id",
+	"<prefix>/fs-<client>-import/app-id",
 
-	"/firestartr/<client>/fs-<client>/pem",
-	"/firestartr/<client>/fs-<client>/app-id",
-	"/firestartr/<client>/fs-<client>/<github_org>/app-installation-id",
+	"<prefix>/fs-<client>/pem",
+	"<prefix>/fs-<client>/app-id",
+	"<prefix>/fs-<client>/<github_org>/app-installation-id",
 }
 
 func New(
@@ -89,6 +89,8 @@ func New(
 	if err != nil {
 		return nil, err
 	}
+	bootstrap.CloudProviderName = creds.CloudProvider.Name
+	bootstrap.SSMPrefix = bootstrap.ssmPrefix()
 
 	// ----------------------------------------------------
 	// Autocalculate values
@@ -97,18 +99,22 @@ func New(
 	if bootstrap.isDedicatedDeployment() {
 		// Dedicated mode: use the domain field directly; no env concept
 		bootstrap.WebhookUrl = fmt.Sprintf("https://%s.events.%s", bootstrap.Customer, bootstrap.Domain)
+	} else if bootstrap.Env == "pro" {
+		bootstrap.WebhookUrl = fmt.Sprintf("https://%s.events.firestartr.dev", bootstrap.Customer)
+	} else {
+		bootstrap.WebhookUrl = fmt.Sprintf("https://%s.events.%s.firestartr.dev", bootstrap.Customer, bootstrap.Env)
+	}
+
+	if bootstrap.isDedicatedAzure() {
+		// Azure Key Vault secret names cannot contain slashes.
 		bootstrap.WebhookSecretRef = "github-webhook-secret"
 		bootstrap.PrefappBotPatSecretRef = "prefapp-bot-pat"
 		bootstrap.FirestartrCliVersionSecretRef = "firestartr-cli-version"
 	} else {
-		if bootstrap.Env == "pro" {
-			bootstrap.WebhookUrl = fmt.Sprintf("https://%s.events.firestartr.dev", bootstrap.Customer)
-		} else {
-			bootstrap.WebhookUrl = fmt.Sprintf("https://%s.events.%s.firestartr.dev", bootstrap.Customer, bootstrap.Env)
-		}
-		bootstrap.WebhookSecretRef = fmt.Sprintf("/firestartr/%s/github-webhook/secret", bootstrap.Customer)
-		bootstrap.PrefappBotPatSecretRef = fmt.Sprintf("/firestartr/%s/prefapp-bot-pat", bootstrap.Customer)
-		bootstrap.FirestartrCliVersionSecretRef = fmt.Sprintf("/firestartr/%s/firestartr-cli-version", bootstrap.Customer)
+		// SaaS and dedicated AWS both use SSM Parameter Store paths.
+		bootstrap.WebhookSecretRef = bootstrap.SSMPrefix + "/github-webhook/secret"
+		bootstrap.PrefappBotPatSecretRef = bootstrap.SSMPrefix + "/prefapp-bot-pat"
+		bootstrap.FirestartrCliVersionSecretRef = bootstrap.SSMPrefix + "/firestartr-cli-version"
 	}
 
 	claimsDotConfigDir, err := getClaimsDotConfigDir(ctx, bootstrap)
@@ -136,11 +142,14 @@ func New(
 	creds.GithubApp.Owner = bootstrap.Org
 
 	// calculate store name
-	// For dedicated (Azure) deployments the deployed AKS cluster exposes a
-	// SecretStore named "firestartr-kv". For SaaS (AWS) deployments the store
-	// follows the <customer>-aws-parameter-store convention.
-	if bootstrap.isDedicatedDeployment() {
+	// For dedicated Azure deployments the deployed AKS cluster exposes a
+	// SecretStore named "firestartr-kv". For dedicated AWS deployments it is the
+	// SecretStore created by the firestartr-controller chart. For SaaS (AWS)
+	// deployments the store follows the <customer>-aws-parameter-store convention.
+	if bootstrap.isDedicatedAzure() {
 		bootstrap.FinalSecretStoreName = "firestartr-kv"
+	} else if bootstrap.isDedicatedAWS() {
+		bootstrap.FinalSecretStoreName = DedicatedAWSSecretStoreName
 	} else {
 		bootstrap.FinalSecretStoreName = fmt.Sprintf("%s-aws-parameter-store", bootstrap.Customer)
 	}
@@ -186,21 +195,24 @@ func New(
 		PreviousCrsDir:        previousCrsDir,
 		ClaimsDotConfigDir:    claimsDotConfigDir,
 		CrsDotConfigDir:       crsDotConfigDir,
-		ExpectedAWSParameters: calculateParameters(bootstrap.Customer, ghOrgLowerCase),
+		ExpectedAWSParameters: calculateParameters(bootstrap.SSMPrefix, bootstrap.Customer, ghOrgLowerCase),
 		CreateWebhook:         bootstrap.CreateWebhook,
 	}, nil
 }
 
-func calculateParameters(customer string, githuborg string) []string {
+func calculateParameters(prefix string, customer string, githuborg string) []string {
 
 	results := make([]string, 0, len(baseTemplates))
 
+	prefixPlaceholder := "<prefix>"
 	clientPlaceholder := "<client>"
 	githubOrgPlaceholder := "<github_org>"
 
 	for _, template := range baseTemplates {
 
-		path := strings.ReplaceAll(template, clientPlaceholder, customer)
+		path := strings.ReplaceAll(template, prefixPlaceholder, prefix)
+
+		path = strings.ReplaceAll(path, clientPlaceholder, customer)
 
 		path = strings.ReplaceAll(path, githubOrgPlaceholder, githuborg)
 
@@ -211,9 +223,19 @@ func calculateParameters(customer string, githuborg string) []string {
 }
 
 // isDedicatedDeployment returns true when the bootstrap is configured for a
-// dedicated (non-SaaS, currently Azure) deployment.
+// dedicated (non-SaaS) deployment, on any cloud provider.
 func (m *FirestartrBootstrap) isDedicatedDeployment() bool {
 	return m.Bootstrap.isDedicatedDeployment()
+}
+
+// isDedicatedAWS returns true for a dedicated deployment on EKS.
+func (m *FirestartrBootstrap) isDedicatedAWS() bool {
+	return m.Bootstrap.isDedicatedAWS()
+}
+
+// isDedicatedAzure returns true for a dedicated deployment on AKS.
+func (m *FirestartrBootstrap) isDedicatedAzure() bool {
+	return m.Bootstrap.isDedicatedAzure()
 }
 
 // injectDedicatedComponents ensures that state-sys-services and state-argocd
@@ -332,7 +354,9 @@ func (m *FirestartrBootstrap) ValidateBootstrap(
 		errorMsgs = append(errorMsgs, err.Error())
 	}
 
-	if !m.isDedicatedDeployment() {
+	if m.isDedicatedAWS() {
+		errorMsgs = append(errorMsgs, m.ValidateAWSDedicated(ctx)...)
+	} else if !m.isDedicatedDeployment() {
 		_, err = m.ValidateSTSCredentials(ctx)
 		if err != nil {
 			errorMsgs = append(errorMsgs, err.Error())
@@ -343,7 +367,7 @@ func (m *FirestartrBootstrap) ValidateBootstrap(
 			errorMsgs = append(errorMsgs, err.Error())
 		}
 
-		err = m.ValidateParameters(ctx, fmt.Sprintf("/firestartr/%s", m.Bootstrap.Customer))
+		err = m.ValidateParameters(ctx, m.Bootstrap.ssmPrefix())
 		if err != nil {
 			errorMsgs = append(errorMsgs, err.Error())
 		}

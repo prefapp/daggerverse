@@ -397,7 +397,8 @@ func (m *FirestartrBootstrap) GetExternalDnsMIClientId(
 	kindClusterName string,
 ) (string, error) {
 
-	if !m.isDedicatedDeployment() {
+	if !m.isDedicatedAzure() {
+		// AWS uses the pre-created external_dns_role_arn IRSA role instead.
 		return "", nil
 	}
 	return promptForExternalDnsClientID(ctx)

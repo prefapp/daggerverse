@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -59,7 +60,7 @@ func TestDedicatedFirestartrReleaseNameMatchesInitialApply(t *testing.T) {
 }
 
 func TestDedicatedArgoCDHierarchy(t *testing.T) {
-	files, err := renderDedicatedArgoCDHierarchy("example-org")
+	files, err := renderDedicatedArgoCDHierarchy("example-org", DeploymentPlatformAKS, azureDedicatedSysServices())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,8 +207,17 @@ func TestArgoConfigurationSecretsHTTPRepository(t *testing.T) {
 }
 
 func TestSysServiceHTTPRepositoryMappings(t *testing.T) {
+	// Descriptors of both providers live in sys_services/; each alias must be
+	// allowed by one of the provider maps.
 	required := make(map[string]string)
+	allTemplates := map[string]string{}
 	for name, file := range sysServiceHelmRepositoryTemplates {
+		allTemplates[name] = file
+	}
+	for name, file := range awsSysServiceHelmRepositoryTemplates {
+		allTemplates[name] = file
+	}
+	for name, file := range allTemplates {
 		content, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
@@ -397,5 +407,53 @@ func assertExternalDnsSubject(t *testing.T, rawValues string) {
 	if values.FederatedCredentials[0].Subject != "system:serviceaccount:external-dns:external-dns" {
 		t.Fatalf("external-dns federated credential subject = %q, want %q",
 			values.FederatedCredentials[0].Subject, "system:serviceaccount:external-dns:external-dns")
+	}
+}
+
+func TestAzureDedicatedSysServiceFilesAreUnchanged(t *testing.T) {
+	data := AzureDeploymentConfig{
+		Customer:            "azprefapp",
+		Org:                 "example-org",
+		OrgLowerCase:        "example-org",
+		Domain:              "azure-pre.firestartr.dev",
+		DeploymentPlatform:  DeploymentPlatformAKS,
+		ExternalDnsClientId: "external-dns-client-id",
+		CloudProvider: CloudProvider{Name: "azure", Config: ConfigProvider{
+			TenantId: "tenant", SubscriptionId: "subscription", ClientId: "firestartr-mi",
+			ResourceGroupName: "rg-firestartr", KeyVaultName: "firestartr-kv",
+		}},
+	}
+	read := func(path string) (string, error) {
+		content, err := os.ReadFile(path)
+		return string(content), err
+	}
+	files, err := renderDedicatedSysServiceFiles(read, data, DeploymentPlatformAKS, azureDedicatedSysServices())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{}
+	for _, dir := range []string{"firestartr", "nginx", "cert-manager", "external-dns", "argocd", "argo-configuration-secrets", "argo-events", "argo-workflows"} {
+		want = append(want, "kubernetes-sys-services/firestartr-aks/"+dir+".yaml", "kubernetes-sys-services/firestartr-aks/"+dir+"/values.yaml")
+	}
+	if len(files) != len(want) {
+		t.Fatalf("got %d files, want %d", len(files), len(want))
+	}
+	for _, file := range want {
+		if _, ok := files[file]; !ok {
+			t.Errorf("missing %s", file)
+		}
+	}
+	if !strings.Contains(files["kubernetes-sys-services/firestartr-aks/external-dns/values.yaml"], `azure.workload.identity/client-id: "external-dns-client-id"`) {
+		t.Error("external-dns values must use the external-dns Managed Identity")
+	}
+
+	values, err := renderDedicatedSysServiceValues(read, data, azureDedicatedSysServices())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, match := range regexp.MustCompile(`/sys-values/([a-z-]+\.yaml)`).FindAllStringSubmatch(sysServicesApplyScript(), -1) {
+		if _, ok := values[match[1]]; !ok {
+			t.Errorf("Azure script reads /sys-values/%s, which is not rendered", match[1])
+		}
 	}
 }

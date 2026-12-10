@@ -123,7 +123,7 @@ func (m *FirestartrBootstrap) RenderInitialCrs(ctx context.Context, templ *dagge
 
 	creds := m.Creds
 
-	if m.isDedicatedDeployment() {
+	if m.isDedicatedAzure() {
 		// For the kind cluster FirestartrProviderConfig, the Terraform azurerm provider
 		// needs SP credentials (client_id + client_secret) to authenticate to Azure RM
 		// for state backend operations. The runtime firestartr-mi Managed Identity cannot

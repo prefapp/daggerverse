@@ -18,6 +18,16 @@ var sysServiceHelmRepositoryTemplates = map[string]string{
 	"argo-configuration-secrets": "templates/deployment/sys_services/argo_config_secrets.tmpl",
 }
 
+// awsSysServiceHelmRepositoryTemplates maps the Helm repository alias of each
+// dedicated AWS sys-service to a release descriptor that uses it.
+var awsSysServiceHelmRepositoryTemplates = map[string]string{
+	"firestartr-controller":      "templates/deployment/azure_tenant.tmpl",
+	"aws":                        "templates/deployment/sys_services/aws_load_balancer_controller.tmpl",
+	"external-dns":               "templates/deployment/sys_services/external_dns.tmpl",
+	"argo":                       "templates/deployment/sys_services/argocd.tmpl",
+	"argo-configuration-secrets": "templates/deployment/sys_services/argo_config_secrets.tmpl",
+}
+
 type helmRepository struct {
 	Name string `yaml:"name"`
 	URL  string `yaml:"url"`
@@ -87,8 +97,12 @@ func (m *FirestartrBootstrap) missingSysServiceHelmRepositories(ctx context.Cont
 		}
 		existing[file] = content
 	}
+	templates := sysServiceHelmRepositoryTemplates
+	if m.isDedicatedAWS() {
+		templates = awsSysServiceHelmRepositoryTemplates
+	}
 	required := make(map[string]string)
-	for name, file := range sysServiceHelmRepositoryTemplates {
+	for name, file := range templates {
 		content, err := dag.CurrentModule().Source().File(file).Contents(ctx)
 		if err != nil {
 			return nil, err
