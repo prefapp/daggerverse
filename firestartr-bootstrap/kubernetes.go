@@ -33,7 +33,7 @@ func (m *FirestartrBootstrap) CreateKubernetesSecrets(
 ) (*dagger.Container, error) {
 	var secretsCr, bootstrapSecretsCr, operatorSecretsCr string
 
-	if m.isDedicatedDeployment() {
+	if m.isDedicatedAzure() {
 		// Azure path: render azure_secret.tmpl to create the azure-creds Kubernetes Secret
 		azureSecretTmpl, err := dag.CurrentModule().
 			Source().
@@ -73,7 +73,8 @@ func (m *FirestartrBootstrap) CreateKubernetesSecrets(
 			return nil, err
 		}
 	} else {
-		// AWS path (original implementation)
+		// AWS path (SaaS and dedicated AWS): static bootstrap credentials and
+		// SSM Parameter Store paths.
 		secretsTmpl, err := dag.CurrentModule().
 			Source().
 			File("templates/secret.tmpl").
@@ -147,7 +148,7 @@ func (m *FirestartrBootstrap) CreateKubernetesSecrets(
 			"-n", "external-secrets",
 		})
 
-	if m.isDedicatedDeployment() {
+	if m.isDedicatedAzure() {
 		// Render and apply the Azure SecretStore
 		azureSecretStoreTmpl, err := dag.CurrentModule().
 			Source().
@@ -167,11 +168,21 @@ func (m *FirestartrBootstrap) CreateKubernetesSecrets(
 			})
 	} else {
 		// Apply the AWS SecretStore
-		awsSecretStoreFile := dag.CurrentModule().
+		awsSecretStoreTmpl, err := dag.CurrentModule().
 			Source().
-			File("external_secrets/aws_secretstore.yaml")
+			File("external_secrets/aws_secretstore.tmpl").
+			Contents(ctx)
+		if err != nil {
+			return nil, err
+		}
+		awsSecretStoreCr, err := renderTmpl(awsSecretStoreTmpl, map[string]string{
+			"Region": m.bootstrapSecretStoreRegion(),
+		})
+		if err != nil {
+			return nil, err
+		}
 		ctr = ctr.
-			WithFile("/secret_store/aws_secretstore.yaml", awsSecretStoreFile).
+			WithNewFile("/secret_store/aws_secretstore.yaml", awsSecretStoreCr).
 			WithExec([]string{
 				"kubectl", "apply", "-f", "/secret_store/aws_secretstore.yaml",
 			})
@@ -321,4 +332,14 @@ func (m *FirestartrBootstrap) GetKubernetesSecretValue(
 			"base64", "-d", "/tmp/encoded_value.txt",
 		}).Stdout(ctx)
 
+}
+
+// bootstrapSecretStoreRegion returns the SSM region of the "aws" SecretStore in
+// the kind cluster. SaaS parameters always live in eu-west-1; dedicated AWS
+// deployments read them from the customer's region.
+func (m *FirestartrBootstrap) bootstrapSecretStoreRegion() string {
+	if m.isDedicatedAWS() && m.Creds.CloudProvider.Config.Region != "" {
+		return m.Creds.CloudProvider.Config.Region
+	}
+	return "eu-west-1"
 }

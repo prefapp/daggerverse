@@ -1,0 +1,101 @@
+org: {{ .Org }}
+
+argoEvents:
+  host: {{ .Webhook.URL }}
+  ingress:
+    enabled: true
+    ingressClassName: alb
+    annotations:
+      alb.ingress.kubernetes.io/backend-protocol: HTTP
+      alb.ingress.kubernetes.io/group.name: firestartr
+      alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+      alb.ingress.kubernetes.io/scheme: internet-facing
+      alb.ingress.kubernetes.io/ssl-redirect: "443"
+      alb.ingress.kubernetes.io/certificate-arn: "{{ .CloudProvider.Config.CertificateArn }}"
+      alb.ingress.kubernetes.io/target-type: ip
+      alb.ingress.kubernetes.io/healthcheck-protocol: HTTP
+      alb.ingress.kubernetes.io/healthcheck-port: http
+      alb.ingress.kubernetes.io/healthcheck-path: /health
+      alb.ingress.kubernetes.io/success-codes: '200'
+      alb.ingress.kubernetes.io/target-group-attributes: deregistration_delay.timeout_seconds=25
+  webhooks:
+    - state-infra
+    - state-github
+    - state-secrets
+  secretStoreKeysRefs:
+    webhookSecret: {{ .Webhook.Secret }}
+
+general:
+  image: {{ .Controller.Image }}
+  auth:
+    provider: aws
+    config:
+      awsIdentity:
+        roleArn: "{{ .CloudProvider.Config.ControllerRoleArn }}"
+
+externalSecrets:
+  auth:
+    provider: aws
+    config:
+      awsIdentity:
+        roleArn: "{{ .CloudProvider.Config.ExternalSecretsRoleArn }}"
+        region: "{{ .Region }}"
+
+controller:
+  enabled: true
+  secretStoreKeysRefs:
+    githubAppId: {{ .ControllerGithubApp.GithubAppId }}
+    githubAppPem: {{ .ControllerGithubApp.GithubAppPem }}
+  metrics:
+    enabled: true
+  datadog:
+    enabled: false
+
+crsAnalyzer:
+  enabled: false
+
+providerConfigs:
+  tfstate-{{ .Customer }}:
+    config: |
+      {
+        "bucket": "{{ .Bucket }}",
+        "region": "{{ .Region }}"
+      }
+    type: {{ .CloudProvider.Type }}
+    source: "{{ .CloudProvider.Source }}"
+    version: "{{ .CloudProvider.Version }}"
+  github-{{ .Customer }}:
+    config: |
+      {
+        "owner": "{{ .Org }}",
+        "app_auth": {
+          "id": "${{"{{"}} secrets.GITHUB_APP_ID {{"}}"}}",
+          "installation_id": "${{"{{"}} secrets.GITHUB_APP_INSTALLATION_ID {{"}}"}}",
+          "pem_file": "${{"{{"}} secrets.GITHUB_APP_PEM_FILE {{"}}"}}"
+        }
+      }
+    secrets:
+      GITHUB_APP_PEM_FILE:
+        secretRef:
+          key: github-app-pem-file
+          secretStoreKeyRef: {{ .ProviderGithubApp.GithubAppPem }}
+      GITHUB_APP_ID:
+        secretRef:
+          key: github-app-id
+          secretStoreKeyRef: {{ .ProviderGithubApp.GithubAppId }}
+      GITHUB_APP_INSTALLATION_ID:
+        secretRef:
+          key: github-app-installation-id
+          secretStoreKeyRef: {{ .ProviderGithubApp.GithubAppInstallationId }}
+    type: github
+    source: integrations/github
+    version: "~> 6.0"
+
+tfPlanner:
+  enabled: true
+  secretStoreKeysRefs:
+    githubAppId: {{ .ControllerGithubApp.GithubAppId }}
+    githubAppPem: {{ .ControllerGithubApp.GithubAppPem }}
+
+argoRefresher:
+  enabled: true

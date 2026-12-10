@@ -10,9 +10,9 @@ func (m *FirestartrBootstrap) GeneratePushSecrets(
 ) (*dagger.Directory, error) {
 
 	// The secret store name matches the ESO SecretStore created during bootstrap:
-	// "aws" for SaaS (AWS), "firestartr-kv" for dedicated (Azure).
+	// "aws" for SaaS and dedicated AWS, "firestartr-kv" for dedicated Azure.
 	secretStoreName := "aws"
-	if m.isDedicatedDeployment() {
+	if m.isDedicatedAzure() {
 		secretStoreName = "firestartr-kv"
 	}
 

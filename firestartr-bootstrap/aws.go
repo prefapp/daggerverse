@@ -53,6 +53,9 @@ func (m *FirestartrBootstrap) ValidateBucket(
 
 	s3Client := s3.NewFromConfig(cfg)
 
+	if m.Creds.CloudProvider.Config.Bucket == nil {
+		return fmt.Errorf("cloudProvider.config.bucket is not set")
+	}
 	bucketName := *m.Creds.CloudProvider.Config.Bucket
 
 	input := &s3.HeadBucketInput{

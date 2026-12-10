@@ -74,7 +74,7 @@ spec:
       - key: id
       - key: nodeId
       - key: slug
-{{- if eq .DeploymentMode "dedicated" }}
+{{- if and (eq .DeploymentMode "dedicated") (ne .CloudProvider.Name "aws") }}
 ---
 # Provider-only FirestartrProviderConfig for dedicated mode.
 # Named <customer>-<type> (e.g. azprefapp-azurerm) to signal it is the

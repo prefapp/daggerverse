@@ -1,0 +1,43 @@
+global:
+  domain: "argocd.{{ .Domain }}"
+
+configs:
+  cm:
+    admin.enabled: "true"
+    # Backstage account — used for catalog token generation
+    accounts.backstage: apiKey, login
+    accounts.backstage.enabled: "true"
+    # Argo Workflows account — for workflow automation
+    accounts.argo-workflows: apiKey, login
+    accounts.argo-workflows.enabled: "true"
+    create: true
+    url: "https://argocd.{{ .Domain }}"
+  rbac:
+    create: true
+    policy.default: role:readonly
+    policy.csv: |
+      p, argo-workflows, projects, update, *, allow
+    scopes: "[groups, email]"
+  params:
+    server.insecure: "true"
+    controller.diff.server.side: "true"
+
+# IRSA annotations so ArgoCD can read SSM parameters through ESO.
+server:
+  serviceAccount:
+    annotations:
+      eks.amazonaws.com/role-arn: "{{ .CloudProvider.Config.ArgocdConfigSecretsRoleArn }}"
+
+controller:
+  serviceAccount:
+    annotations:
+      eks.amazonaws.com/role-arn: "{{ .CloudProvider.Config.ArgocdConfigSecretsRoleArn }}"
+
+applicationSet:
+  serviceAccount:
+    annotations:
+      eks.amazonaws.com/role-arn: "{{ .CloudProvider.Config.ArgocdConfigSecretsRoleArn }}"
+
+crds:
+  install: true
+  keep: true

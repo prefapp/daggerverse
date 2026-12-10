@@ -26,7 +26,7 @@ Using `docker ps`, note the port that kind is using to expose the Kubernetes API
 
 #### 1.2 AWS requirements
 
-The following AWS Parameter Store parameters are required:
+The following AWS Parameter Store parameters are required for SaaS deployments. Dedicated AWS deployments use the same parameters without the `<customer>` level, in the customer's own account (see §3.3.2):
 
 - `/firestartr/<customer>/fs-<customer>/pem`
 - `/firestartr/<customer>/fs-<customer>/app-id`
@@ -51,11 +51,14 @@ The following AWS Parameter Store parameters are required:
 
 There are two deployment modes, selected via `deploymentMode`:
 
-| Field | SaaS (default) | Dedicated (Azure) |
+| Field | SaaS (default) | Dedicated (Azure or AWS) |
 |---|---|---|
 | `deploymentMode` | `saas` (or omit) | `dedicated` |
 | `env` | **required** — `"pre"` or `"pro"` | **omit** — no environment concept |
 | `domain` | not used | **required** — base domain (e.g. `"azure-pre.firestartr.dev"`) |
+| `deploymentPlatform` | not used | AWS only, optional — `kubernetes-sys-services/<folder>` (default `firestartr-eks`) |
+
+The cloud provider of a dedicated deployment is `cloudProvider.name` in the credentials file: `azure` targets an AKS cluster (§3.2) and `aws` targets an EKS cluster (§3.3).
 
 #### 2.1 SaaS Bootstrap File (AWS)
 
@@ -155,15 +158,16 @@ components:
         version: latest  # Check available versions at github.com/prefapp/features
 ```
 
-#### 2.2 Dedicated Bootstrap File (Azure)
+#### 2.2 Dedicated Bootstrap File (Azure or AWS)
 
 For dedicated (non-SaaS) deployments, replace `env` with `deploymentMode: dedicated` and `domain`:
 
 ```yaml
-# BootstrapFile.yaml (dedicated / Azure)
+# BootstrapFile.yaml (dedicated / Azure or AWS)
 ---
 deploymentMode: dedicated
 domain: "azure-pre.firestartr.dev"  # fully-qualified base domain; no env suffix needed
+# deploymentPlatform: eks-managed   # AWS only, optional; defaults to firestartr-eks
 org: <github org name>
 customer: <customer name>
 # NOTE: 'env' is absent — dedicated deployments have no environment concept
@@ -201,10 +205,11 @@ components:
 All the parameters must be filled. When copy pasting this file, `<placeholders>` must be replaced, but any other values can be treated as defaults and changed if needed:
 
 - `org`: name of the GitHub organization where Firestartr will be installed.
-- `deploymentMode`: deployment topology. `saas` (default, can be omitted) targets the shared `firestartr-<env>` org on AWS. `dedicated` targets the customer's own GitHub org on Azure.
+- `deploymentMode`: deployment topology. `saas` (default, can be omitted) targets the shared `firestartr-<env>` org on AWS. `dedicated` targets the customer's own GitHub org and Kubernetes cluster: AKS when `cloudProvider.name` is `azure`, EKS when it is `aws`.
+- `deploymentPlatform`: **Dedicated AWS only, optional.** Folder under `state-sys-services/kubernetes-sys-services/` for the sys-services, and the external-dns TXT owner ID. Defaults to `firestartr-eks`; set it (for example to `eks-managed`) for a cluster that already uses another folder.
 - `env`: **SaaS only.** Environment where the deployment and ArgoCD application will be created. Can be either `pre` or `pro`, resulting in commits to the `firestartr-<env>` organization. **Omit for dedicated deployments.**
 - `domain`: **Dedicated only.** Fully-qualified base domain for the deployment (e.g. `azure-pre.firestartr.dev`). The webhook URL will be `https://<customer>.events.<domain>`. **Omit for SaaS deployments.**
-- `customer`: name used for the org internally, to compose the parameter store paths (e.g. `/firestartr/fs-<customer>-admin/app-id`). Must be set even if it matches the org name.
+- `customer`: name used for the org internally, to compose the parameter store paths (e.g. `/firestartr/<customer>/fs-<customer>-admin/app-id` in SaaS, `/firestartr/fs-<customer>-admin/app-id` in dedicated AWS). Must be set even if it matches the org name.
 - `defaultBranch`: default branch name to set in the `defaults` config file, `claims_defaults.yaml`. Usually `main` or `master`.
 - `defaultSystemName`: the name of the system that will be created by the bootstrapping process and set in the `claims_defaults.yaml` configuration file. Though any name can be used, it's recommended the bootstrap operator asks the client which system name they want to use as default.
 - `defaultDomainName`: the name of the domain that will be created by the bootstrapping process and set in the `claims_defaults.yaml` configuration file. Though any name can be used, it's recommended the bootstrap operator asks the client which domain name they want to use as default.
@@ -226,7 +231,7 @@ Each component represents a repository that will be created in the organization.
 - `description`: description of the repository.
 - `repoName`: name of the repository. If not specified, it will be the same as `name`.
 - `defaultBranch`: default branch name for the repository (usually `main` or `master`).
-- `additionalBranches`: (optional) list of extra branches to create in the repository, in addition to `defaultBranch`. Each entry must have a `name` and, optionally, `orphan` (boolean, defaults to `false`). Set `orphan: true` to create the branch with no shared history with `defaultBranch` (e.g. a `deployment` branch holding only rendered manifests). This applies to any component, in any deployment mode. **Dedicated (Azure) deployments auto-inject an orphan `deployment` branch on `state-sys-services`; you only need to set this manually for other components or custom cases.**
+- `additionalBranches`: (optional) list of extra branches to create in the repository, in addition to `defaultBranch`. Each entry must have a `name` and, optionally, `orphan` (boolean, defaults to `false`). Set `orphan: true` to create the branch with no shared history with `defaultBranch` (e.g. a `deployment` branch holding only rendered manifests). This applies to any component, in any deployment mode. **Dedicated deployments auto-inject an orphan `deployment` branch on `state-sys-services`; you only need to set this manually for other components or custom cases.**
 - `features`: list of features that will be installed in the repository. Each feature must have a `name` and, optionally, a `version`. If `version` is omitted or equals `latest`, the latest avaliable version for the feature will be used. The complete list of available features can be found in the [here](https://github.com/prefapp/features/blob/0e4e2ddac1b9afa83dc207a23d4abe8123e19ade/.release-please-manifest.json) (when setting a feature name from that list, omit the `packages/` prefix, i.e. `name: tech_docs` instead of `name: packages/tech_docs`).
 - `secrets`: (optional) list of secrets that will be created in the repository. Each secret must have a `name` and a `value`. `name` will be the name of the secret in the repository, and `value` should be a reference to a secret in the [`SecretsClaim`](https://github.com/prefapp/daggerverse/blob/main/firestartr-bootstrap/templates/initial_claims.tmpl#L60-L77) (the link provided goes to the `main` branch version of the template file. Please select the appropriate version if needed). The format for referencing a secret from that file is: `ref:secretsclaim:firestartr-secrets:<secretName>`
 - `variables`: (optional) list of variables that will be created in the repository. Each variable must have a `name` and a `value`. `name` will be the name of the variable in the repository, and `value` should be a reference to a secret in the [`SecretsClaim`](https://github.com/prefapp/daggerverse/blob/main/firestartr-bootstrap/templates/initial_claims.tmpl#L60-L77) (the link provided goes to the `main` branch version of the template file. Please select the appropriate version if needed). The format for referencing a secret from that file is: `ref:secretsclaim:firestartr-secrets:<secretName>`
@@ -366,6 +371,99 @@ customer: "<customer-name>"
 
 > **Important:** The `bootstrap_client_id` and `bootstrap_client_secret` belong to a dedicated App Registration created solely for this bootstrap run. The deployed state uses `firestartr-mi` via Workload Identity and never needs a client secret. **Delete the entire App Registration after bootstrap completes** — not just the secret.
 
+#### 3.3 AWS dedicated deployment configuration
+
+For dedicated deployments on an existing EKS cluster, set `deploymentMode: dedicated` and `domain` in your `Bootstrapfile.yaml` (§2.2), and use this `Credentialsfile.yaml`:
+
+```yaml
+# Credentialsfile.yaml
+---
+cloudProvider:
+  name: aws
+  config:
+    region: "eu-west-1"
+    bucket: "<tfstate-bucket>"                  # Terraform state bucket (required, never auto-calculated)
+    # Bootstrap-only credentials: short-lived STS credentials of a principal with an EKS
+    # access entry (cluster admin). Used by the kind cluster, the validations and
+    # cmd-apply-sys-services. They are never written to Git or to the EKS cluster.
+    access_key: "<access-key-id>"
+    secret_key: "<secret-access-key>"
+    token: "<session-token>"
+    eks_cluster_name: "<eks-cluster-name>"
+    # eks_oidc_issuer_url: "https://oidc.eks.<region>.amazonaws.com/id/<id>"  # Optional
+    controller_role_arn: "arn:aws:iam::<account>:role/<controller-role>"
+    external_secrets_role_arn: "arn:aws:iam::<account>:role/<external-secrets-role>"
+    argocd_config_secrets_role_arn: "arn:aws:iam::<account>:role/<argocd-role>"
+    external_dns_role_arn: "arn:aws:iam::<account>:role/<external-dns-role>"
+    alb_controller_role_arn: "arn:aws:iam::<account>:role/<alb-controller-role>"
+    certificate_arn: "arn:aws:acm:<region>:<account>:certificate/<id>"
+    # route53_zone_id: "<hosted-zone-id>"        # Optional, recommended
+    # vpc_id: "<vpc-id>"                          # Optional
+  source: hashicorp/aws
+  type: aws
+  version: "~> 5.0"
+github:
+  prefappBotPat: "<prefapp-bot-pat>"
+  operatorPat: "<operator-pat>"
+```
+
+##### 3.3.1 AWS `cloudProvider.config` field reference
+
+- `region`: region of the EKS cluster, the SSM parameters, the ACM certificate and the state bucket.
+- `bucket`: S3 bucket for the Terraform state of `state-infra`. Unlike SaaS, it is not derived from the customer name.
+- `access_key` / `secret_key` / `token`: **bootstrap-only** static credentials (see "Bootstrap credential cleanup" below).
+- `eks_cluster_name`: target EKS cluster. Used for `aws eks update-kubeconfig` in `cmd-apply-sys-services` and by the AWS Load Balancer Controller.
+- `eks_oidc_issuer_url`: *(optional)* the cluster OIDC issuer. It is discovered with `eks:DescribeCluster`; when set, validation fails if it does not match the cluster.
+- `controller_role_arn`, `external_secrets_role_arn`, `argocd_config_secrets_role_arn`, `external_dns_role_arn`, `alb_controller_role_arn`: pre-created IRSA roles (see the trust subjects below). The bootstrap does not create IAM roles.
+- `certificate_arn`: ACM certificate used by the ALB of the webhook ingress. It must be `ISSUED`, be in `region`, and cover `<customer>.events.<domain>` (for example with `*.events.<domain>`).
+- `route53_zone_id`: *(optional)* public hosted zone that external-dns may write to (`--zone-id-filter`). When omitted, external-dns writes to any public zone that its role allows and that matches `domain`.
+- `vpc_id`: *(optional)* VPC for the AWS Load Balancer Controller. When omitted the controller reads it from the instance metadata, which needs an IMDS hop limit of 2 on the nodes.
+
+##### 3.3.2 Pre-flight requirements for dedicated AWS deployments
+
+1. An EKS cluster with IRSA enabled (an IAM OIDC provider for its issuer), public subnets tagged `kubernetes.io/role/elb=1` for the internet-facing ALB, and nodes that can pull public images.
+2. An EKS access entry with `AmazonEKSClusterAdminPolicy` for the principal of the bootstrap credentials (for example the SSO administrator role).
+3. The S3 state bucket.
+4. A public Route 53 hosted zone that contains `domain`, delegated from its parent zone.
+5. An ACM certificate in the cluster region covering `<customer>.events.<domain>`.
+6. The 18 SSM parameters of §1.2 in the customer's account and region, **without the `<customer>` level**: the account belongs to a single customer, and the GitHub App name `fs-<customer>[-<app>]` already identifies each app. For example:
+
+   - `/firestartr/fs-<customer>/pem`, `/firestartr/fs-<customer>/app-id`, `/firestartr/fs-<customer>/<org>/app-installation-id`
+   - `/firestartr/fs-<customer>-admin/...`, `-argocd/...`, `-state/...`, `-checks/...` and `-import/...` with the same three parameters
+
+   The bootstrap pushes `/firestartr/prefapp-bot-pat`, `/firestartr/firestartr-cli-version` and `/firestartr/github-webhook/secret` itself.
+7. These IRSA roles. Each one must allow `sts:AssumeRoleWithWebIdentity` from the cluster OIDC provider for **exactly these subjects** (`<issuer>:sub`) and audience `sts.amazonaws.com`. `cmd-validate-bootstrap` checks every trust policy.
+
+   | Credentials field | Service account subjects | Permissions |
+   |---|---|---|
+   | `controller_role_arn` | `system:serviceaccount:firestartr:firestartr-firestartr-controller`, `system:serviceaccount:firestartr:firestartr-firestartr-tf-planner` | What the Terraform workspaces manage, plus the state bucket |
+   | `external_secrets_role_arn` | `system:serviceaccount:firestartr:firestartr-firestartr-external-secrets` | `ssm:GetParameter*` on `/firestartr/*`, `ssm:DescribeParameters` |
+   | `argocd_config_secrets_role_arn` | `system:serviceaccount:argocd:argocd-server`, `system:serviceaccount:argocd:argocd-application-controller`, `system:serviceaccount:argocd:argocd-applicationset-controller`, `system:serviceaccount:argocd:argocd-configuration-secrets` | `ssm:GetParameter*` on `/firestartr/*` (and `/sys-services/*` if used), `ssm:DescribeParameters` |
+   | `external_dns_role_arn` | `system:serviceaccount:external-dns:external-dns` | `route53:ChangeResourceRecordSets` on the hosted zone; `route53:ListHostedZones`, `route53:ListResourceRecordSets`, `route53:ListTagsForResources` |
+   | `alb_controller_role_arn` | `system:serviceaccount:kube-system:alb-ingress-controller` | The [AWS Load Balancer Controller policy](https://github.com/kubernetes-sigs/aws-load-balancer-controller/blob/main/docs/install/iam_policy.json) (the `prefapp/tfm` `aws-eks` module creates this role with `create_alb_ingress_iam = true`) |
+
+   The subjects come from the release names and namespaces the bootstrap installs (release `firestartr` of the `firestartr` chart in namespace `firestartr`, ArgoCD in `argocd`, external-dns in `external-dns`, the ALB controller in `kube-system`). Do not rename them.
+
+**Bootstrap credential cleanup:** the static `access_key`/`secret_key`/`token` are only used by the bootstrap. They go into the `aws-creds` Secret of the **local kind cluster** (deleted with the kind cluster), into the Terraform provider config of the kind cluster, and into the container that runs `cmd-apply-sys-services`. The state pushed to Git and the workloads in EKS only use the IRSA roles. After the bootstrap:
+
+- delete the kind cluster (the last step of `step_by_step.sh`);
+- let the STS session expire or revoke it (`aws sso logout`, or revoke the role sessions in IAM); if you used an IAM user access key instead, delete the key;
+- delete the local `Credentialsfile.yaml` or remove the credentials from it.
+
+**What dedicated AWS does differently from SaaS:**
+
+| Concern | SaaS (AWS) | Dedicated (AWS) |
+|---|---|---|
+| Repo targeting | `firestartr-<env>/<repo>` | `<bootstrap.Org>/<repo>` |
+| Cluster services | pre-provisioned | ESO, AWS Load Balancer Controller, external-dns (Route 53), Firestartr, ArgoCD, argo-events, argo-workflows |
+| Ingress | ALB | ALB with `certificate_arn` (no nginx or cert-manager) |
+| Webhook URL | `<customer>.events[.<env>].firestartr.dev` | `<customer>.events.<domain>` |
+| IAM roles | `Firestartr-<customer>`, `FirestartrExternalSecretsStore-<customer>` (derived) | pre-created IRSA roles from the credentials file |
+| Deployment values | `app-firestartr`, `values.tmpl` | `state-sys-services`, `kubernetes-sys-services/<deploymentPlatform>/`, `aws_values.tmpl` |
+| Final SecretStore | `<customer>-aws-parameter-store` | `firestartr-firestartr-secret-store` (created by the Firestartr chart) |
+
+`cmd-apply-sys-services` takes no `--external-dns-client-id` on AWS. `step_by_step.sh` only asks for it when `cloudProvider.name` is `azure`.
+
 ### 4. How to launch the bootstrap
 
 `<your-kind-port>`: Replace with the port that kind is using to expose the Kubernetes API server (noted in step 1.1).
@@ -395,6 +493,8 @@ Also, the following AWS Parameter Store are going to be generated and/or uploade
 - `/firestartr/<customer>/prefapp-bot-pat`: Personal Access Token for the Prefapp Bot user
 - `/firestartr/<customer>/firestartr-cli-version`: Version of the Firestartr CLI to set as the default in the organization
 - `/firestartr/<customer>/github-webhook/secret`: Secret for the GitHub Webhook
+
+In dedicated AWS deployments these paths have no `<customer>` level (for example `/firestartr/prefapp-bot-pat`).
 
 
 Rollback command:
@@ -492,6 +592,8 @@ This will initialize the secrets machinery in the kind cluster, installing Helm 
 - `/firestartr/<customer>/firestartr-cli-version`: Version of the Firestartr CLI to set as the default in the organization
 - `/firestartr/<customer>/github-webhook/secret`: Secret for the GitHub Webhook
 
+In dedicated AWS deployments these paths have no `<customer>` level (for example `/firestartr/prefapp-bot-pat`).
+
 Initialize GitHub Apps machinery:
 
 ```shell
@@ -569,9 +671,10 @@ dagger --bootstrap-file="./Bootstrapfile.yaml" \
        --kind-cluster-name=<your-kind-cluster-name>
 ```
 
-This step is **only needed for dedicated deployments**. It renders the Azure-specific Helm values and applies them directly to the AKS cluster via `helm upgrade --install --values`, ensuring all cluster services (nginx, cert-manager, external-dns, ArgoCD, argo-events, argo-workflows) are correctly configured from the start.
+This step is **only needed for dedicated deployments**. It renders the provider-specific Helm values and applies them directly to the cluster, ensuring all cluster services are correctly configured from the start.
 
-The AKS cluster name is read from `aks_cluster_name` in the credentials file. If the external-dns Managed Identity client ID cannot be resolved automatically, the command prompts for the client ID on the terminal.
+- **Azure:** applies nginx, cert-manager, external-dns, ArgoCD, argo-events and argo-workflows to the AKS cluster named by `aks_cluster_name`. Pass the external-dns Managed Identity client ID with `--external-dns-client-id=<client-id>`.
+- **AWS:** gets a kubeconfig with `aws eks update-kubeconfig` for `eks_cluster_name`, using the bootstrap credentials, and applies ESO, the AWS Load Balancer Controller, external-dns, the Firestartr controller, ArgoCD, argo-events and argo-workflows with their IRSA roles. It waits for the ESO and ALB webhooks to be ready before applying the resources they validate. No `--external-dns-client-id` is needed.
 
 > Merge the `state-sys-services` PR **before** running this step so the desired state is recorded in git first.
 

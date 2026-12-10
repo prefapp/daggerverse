@@ -5,7 +5,6 @@ import (
 	"dagger/firestartr-bootstrap/internal/dagger"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -24,7 +23,41 @@ const (
 	chartVersionArgoEvents        = "2.4.10"
 	chartVersionArgoWorkflows     = "0.42.5"
 	chartVersionArgoConfigSecrets = "1.0.1"
+	// Dedicated AWS only.
+	chartVersionAwsLoadBalancerController = "3.6.2"
+	chartVersionFirestartrControllerAWS   = "4.3.0"
 )
+
+// awsToolsImage provides kubectl, helm, curl and the AWS CLI (for the
+// `aws eks get-token` exec credential used by the EKS kubeconfig).
+const awsToolsImage = "alpine/k8s:1.36.7"
+
+// awsSysServicesApplyScript installs the dedicated AWS sys-services on EKS.
+// It waits for the External Secrets and AWS Load Balancer Controller webhooks
+// before applying resources that those webhooks validate or mutate.
+func awsSysServicesApplyScript() string {
+	apply := "kubectl apply --server-side --force-conflicts --field-manager=firestartr-bootstrap -f -"
+	applyIn := func(namespace string) string {
+		return "kubectl apply -n " + namespace + " --server-side --force-conflicts --field-manager=firestartr-bootstrap -f -"
+	}
+	return strings.Join([]string{
+		"set -euo pipefail",
+		"for ns in external-secrets external-dns firestartr argocd argo-events argo-workflows; do",
+		"  kubectl create namespace \"$ns\" --dry-run=client -o yaml | kubectl apply -f -",
+		"done",
+		"helm template external-secrets external-secrets/external-secrets -n external-secrets --include-crds | " + apply,
+		"kubectl -n external-secrets rollout status deployment/external-secrets-webhook --timeout=10m",
+		"curl -fsSL https://raw.githubusercontent.com/firestartr-pro/docs/refs/heads/main/site/raw/core/crds/v2.6.4/index.yaml | " + apply,
+		"helm template aws-load-balancer-controller aws/aws-load-balancer-controller -n kube-system --version " + chartVersionAwsLoadBalancerController + " --include-crds --values /sys-values/alb-values.yaml | " + apply,
+		"kubectl -n kube-system rollout status deployment/aws-load-balancer-controller --timeout=10m",
+		"helm template external-dns external-dns/external-dns -n external-dns --version " + chartVersionExternalDns + " --include-crds --values /sys-values/external-dns-values.yaml | " + apply,
+		"helm template firestartr firestartr-controller/firestartr -n firestartr --version " + chartVersionFirestartrControllerAWS + " --include-crds --values /sys-values/firestartr-values.yaml | " + applyIn("firestartr"),
+		"helm template argocd argo/argo-cd -n argocd --version " + chartVersionArgoCD + " --include-crds --values /sys-values/argocd-values.yaml | " + apply,
+		"helm template argocd-configuration-secrets argo-configuration-secrets/argocd-configuration-secrets -n argocd --version " + chartVersionArgoConfigSecrets + " --include-crds --values /sys-values/argo-configuration-secrets-values.yaml | " + applyIn("argocd"),
+		"helm template argo-events argo/argo-events -n argo-events --version " + chartVersionArgoEvents + " --include-crds --values /sys-values/argo-events-values.yaml | " + apply,
+		"helm template argo-workflows argo/argo-workflows -n argo-workflows --version " + chartVersionArgoWorkflows + " --include-crds --values /sys-values/argo-workflows-values.yaml | " + apply,
+	}, "\n")
+}
 
 func sysServicesApplyScript() string {
 	return "set -euo pipefail\nfor ns in external-secrets ingress-nginx cert-manager external-dns firestartr argocd argo-events argo-workflows; do\n  kubectl create namespace \"$ns\" --dry-run=client -o yaml | kubectl apply -f -\ndone\nhelm template external-secrets external-secrets/external-secrets -n external-secrets --include-crds | kubectl apply --server-side --force-conflicts --field-manager=firestartr-bootstrap -f -\ncurl -fsSL https://raw.githubusercontent.com/firestartr-pro/docs/refs/heads/main/site/raw/core/crds/v2.6.4/index.yaml | kubectl apply --server-side --force-conflicts --field-manager=firestartr-bootstrap -f -\nhelm template ingress-nginx ingress-nginx/ingress-nginx -n ingress-nginx --version " + chartVersionNginx + " --include-crds --values /sys-values/nginx-values.yaml | kubectl apply --server-side --force-conflicts --field-manager=firestartr-bootstrap -f -\nhelm template cert-manager jetstack/cert-manager -n cert-manager --version " + chartVersionCertManager + " --include-crds --values /sys-values/cert-manager-values.yaml | kubectl apply --server-side --force-conflicts --field-manager=firestartr-bootstrap -f -\nhelm template external-dns external-dns/external-dns -n external-dns --version " + chartVersionExternalDns + " --include-crds --values /sys-values/external-dns-values.yaml | kubectl apply --server-side --force-conflicts --field-manager=firestartr-bootstrap -f -\nhelm repo add firestartr-controller https://prefapp.github.io/charts/firestartr-controller\nhelm template firestartr firestartr-controller/firestartr -n firestartr --version 3.5.0 --include-crds --values /sys-values/firestartr-values.yaml | kubectl apply -n firestartr --server-side --force-conflicts --field-manager=firestartr-bootstrap -f -\nhelm template argocd argo/argo-cd -n argocd --version " + chartVersionArgoCD + " --include-crds --values /sys-values/argocd-values.yaml | kubectl apply --server-side --force-conflicts --field-manager=firestartr-bootstrap -f -\nhelm repo add argo-configuration-secrets https://prefapp.github.io/charts/argo-configuration-secrets\nhelm template argocd-configuration-secrets argo-configuration-secrets/argocd-configuration-secrets -n argocd --version " + chartVersionArgoConfigSecrets + " --include-crds --values /sys-values/argo-configuration-secrets-values.yaml | kubectl apply -n argocd --server-side --force-conflicts --field-manager=firestartr-bootstrap -f -\nhelm template argo-events argo/argo-events -n argo-events --version " + chartVersionArgoEvents + " --include-crds --values /sys-values/argo-events-values.yaml | kubectl apply --server-side --force-conflicts --field-manager=firestartr-bootstrap -f -\nhelm template argo-workflows argo/argo-workflows -n argo-workflows --version " + chartVersionArgoWorkflows + " --include-crds --values /sys-values/argo-workflows-values.yaml | kubectl apply --server-side --force-conflicts --field-manager=firestartr-bootstrap -f -"
@@ -43,11 +76,12 @@ func (m *FirestartrBootstrap) RunOperator(
 	kindContainer = kindContainer.
 		WithDirectory("/resources", renderedCrsDir)
 
-	// For dedicated deployments, wait for the TFWorkspace CRs that were
+	// For dedicated Azure deployments, wait for the TFWorkspace CRs that were
 	// already applied by InstallInitialCRsAndBuildHelmValues (they live in
 	// /resources/initial-crs).  We apply them again idempotently so that
 	// applyCrAndWaitForProvisioned can block until PROVISIONED=True.
-	if m.isDedicatedDeployment() {
+	// Dedicated AWS deployments use pre-created IRSA roles and render none.
+	if m.isDedicatedAzure() {
 		kindContainer, err = m.ApplyFirestartrCrs(
 			ctx,
 			kindContainer,
@@ -382,9 +416,10 @@ func getSingularByKind(kind string) (string, error) {
 
 }
 
-// ApplySysServicesWithValues renders the Azure-specific Helm values for every
-// dedicated sys-service and applies them to the target AKS cluster via
-// `helm upgrade --install --values`.  This fills the gap between
+// ApplySysServicesWithValues renders the provider-specific Helm values for every
+// dedicated sys-service and applies them to the target AKS or EKS cluster.
+// For EKS it delegates to applySysServicesAWS; the rest of this comment
+// describes the AKS path, which applies the values via `helm template`.  This fills the gap between
 // InstallClusterServices (bare Helm install, no custom values) and the
 // state-sys-services PR that ArgoCD will manage going forward.
 //
@@ -408,97 +443,22 @@ func (m *FirestartrBootstrap) ApplySysServicesWithValues(
 		return nil, fmt.Errorf("ApplySysServicesWithValues is only applicable for dedicated deployments")
 	}
 
+	if m.isDedicatedAWS() {
+		return m.applySysServicesAWS(ctx)
+	}
+
 	cfg := m.Creds.CloudProvider.Config
 
-	re := regexp.MustCompile("^https://")
-	webhookUri := re.ReplaceAllString(m.Bootstrap.WebhookUrl, "")
-
-	azureData := AzureDeploymentConfig{
-		Customer:            m.Bootstrap.Customer,
-		Org:                 m.Bootstrap.Org,
-		OrgLowerCase:        m.GhOrgLowerCase,
-		Domain:              m.Bootstrap.Domain,
-		DeploymentPlatform:  DeploymentPlatformAKS,
-		ExternalDnsClientId: externalDnsClientId,
-		Webhook: DeploymentWebhook{
-			URL:    webhookUri,
-			Secret: m.Bootstrap.WebhookSecretRef,
-		},
-		CloudProvider: m.Creds.CloudProvider,
-		Controller: DeploymentController{
-			Image: fmt.Sprintf("ghcr.io/firestartr-pro/firestartr:%s_full-%s",
-				m.Bootstrap.Firestartr.OperatorVersion,
-				m.Creds.CloudProvider.ImageFlavorSuffix(),
-			),
-		},
-	}
-
-	// Render the values file for each service that has dynamic content.
-	// Static services (nginx, cert-manager) still get their values applied
-	// so the cluster state matches the state-sys-services repo exactly.
-
-	nginxValuesTmpl, err := dag.CurrentModule().Source().
-		File("templates/deployment/sys_services/nginx_values.tmpl").Contents(ctx)
+	// Render the values file of every service. Static services (nginx,
+	// cert-manager) still get their values applied so the cluster state
+	// matches the state-sys-services repo exactly.
+	values, err := renderDedicatedSysServiceValues(
+		moduleFileReader(ctx),
+		m.azureDeploymentConfig(externalDnsClientId),
+		azureDedicatedSysServices(),
+	)
 	if err != nil {
-		return nil, fmt.Errorf("reading nginx_values.tmpl: %w", err)
-	}
-
-	certManagerValuesTmpl, err := dag.CurrentModule().Source().
-		File("templates/deployment/sys_services/cert_manager_values.tmpl").Contents(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("reading cert_manager_values.tmpl: %w", err)
-	}
-
-	externalDnsValuesTmpl, err := dag.CurrentModule().Source().
-		File("templates/deployment/sys_services/external_dns_values.tmpl").Contents(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("reading external_dns_values.tmpl: %w", err)
-	}
-	renderedExternalDnsValues, err := renderTmpl(externalDnsValuesTmpl, azureData)
-	if err != nil {
-		return nil, fmt.Errorf("rendering external_dns_values.tmpl: %w", err)
-	}
-
-	argoConfigSecretsValuesTmpl, err := dag.CurrentModule().Source().File("templates/deployment/sys_services/argo_config_secrets_values.tmpl").Contents(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("reading argo_config_secrets_values.tmpl: %w", err)
-	}
-	renderedArgoConfigSecretsValues, err := renderTmpl(argoConfigSecretsValuesTmpl, azureData)
-	if err != nil {
-		return nil, fmt.Errorf("rendering argo_config_secrets_values.tmpl: %w", err)
-	}
-
-	firestartrValuesTmpl, err := dag.CurrentModule().Source().File("templates/deployment/azure_values.tmpl").Contents(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("reading azure_values.tmpl: %w", err)
-	}
-	renderedValues, err := renderTmpl(firestartrValuesTmpl, azureData)
-	if err != nil {
-		return nil, fmt.Errorf("rendering azure_values.tmpl: %w", err)
-	}
-
-	argocdValuesTmpl, err := dag.CurrentModule().Source().
-		File("templates/deployment/sys_services/argocd_values.tmpl").Contents(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("reading argocd_values.tmpl: %w", err)
-	}
-	renderedArgocdValues, err := renderTmpl(argocdValuesTmpl, azureData)
-	if err != nil {
-		return nil, fmt.Errorf("rendering argocd_values.tmpl: %w", err)
-	}
-
-	// argo-events — static values (no Azure-specific interpolation needed)
-	argoEventsValuesTmpl, err := dag.CurrentModule().Source().
-		File("templates/deployment/sys_services/argo_events_values.tmpl").Contents(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("reading argo_events_values.tmpl: %w", err)
-	}
-
-	// argo-workflows — static values
-	argoWorkflowsValuesTmpl, err := dag.CurrentModule().Source().
-		File("templates/deployment/sys_services/argo_workflows_values.tmpl").Contents(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("reading argo_workflows_values.tmpl: %w", err)
+		return nil, err
 	}
 
 	// Fetch the AKS admin kubeconfig in an Azure CLI container, then mount it
@@ -538,15 +498,7 @@ func (m *FirestartrBootstrap) ApplySysServicesWithValues(
 	}
 
 	kubeconfigDir := aksCtr.Directory("/root/.kube")
-	valuesDir := dag.Directory().
-		WithNewFile("firestartr-values.yaml", renderedValues).
-		WithNewFile("nginx-values.yaml", nginxValuesTmpl).
-		WithNewFile("cert-manager-values.yaml", certManagerValuesTmpl).
-		WithNewFile("external-dns-values.yaml", renderedExternalDnsValues).
-		WithNewFile("argocd-values.yaml", renderedArgocdValues).
-		WithNewFile("argo-configuration-secrets-values.yaml", renderedArgoConfigSecretsValues).
-		WithNewFile("argo-events-values.yaml", argoEventsValuesTmpl).
-		WithNewFile("argo-workflows-values.yaml", argoWorkflowsValuesTmpl)
+	valuesDir := directoryFromFiles(values)
 
 	ctr, err := dag.Container().
 		From("ghcr.io/helmfile/helmfile:latest").
@@ -566,6 +518,61 @@ func (m *FirestartrBootstrap) ApplySysServicesWithValues(
 
 	if err != nil {
 		errMsg := extractErrorMessage(err, "Failed to apply sys-services with values")
+		return nil, errors.New(errMsg)
+	}
+
+	return ctr, nil
+}
+
+// applySysServicesAWS installs the dedicated AWS sys-services on the target
+// EKS cluster. The kubeconfig is built with `aws eks update-kubeconfig` from
+// the static bootstrap credentials, whose principal needs an EKS access entry
+// with cluster admin. The installed workloads only use their IRSA roles.
+func (m *FirestartrBootstrap) applySysServicesAWS(ctx context.Context) (*dagger.Container, error) {
+	cfg := m.Creds.CloudProvider.Config
+
+	values, err := renderDedicatedSysServiceValues(
+		moduleFileReader(ctx),
+		m.awsDeploymentConfig(),
+		awsDedicatedSysServices(),
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	ctr := dag.Container().
+		From(awsToolsImage).
+		WithSecretVariable("AWS_ACCESS_KEY_ID", dag.SetSecret("aws-bootstrap-access-key-id", cfg.AccessKey)).
+		WithSecretVariable("AWS_SECRET_ACCESS_KEY", dag.SetSecret("aws-bootstrap-secret-access-key", cfg.SecretKey))
+	if cfg.Token != "" {
+		ctr = ctr.WithSecretVariable("AWS_SESSION_TOKEN", dag.SetSecret("aws-bootstrap-session-token", cfg.Token))
+	}
+
+	ctr, err = ctr.
+		WithEnvVariable("AWS_REGION", cfg.Region).
+		WithEnvVariable("AWS_DEFAULT_REGION", cfg.Region).
+		WithEnvVariable("KUBECONFIG", "/root/.kube/config").
+		WithEnvVariable("BUST_CACHE", time.Now().String()).
+		WithDirectory("/sys-values", directoryFromFiles(values)).
+		WithExec([]string{
+			"aws", "eks", "update-kubeconfig",
+			"--name", cfg.EksClusterName,
+			"--region", cfg.Region,
+			"--kubeconfig", "/root/.kube/config",
+		}).
+		WithExec([]string{"kubectl", "cluster-info"}).
+		WithExec([]string{"helm", "repo", "add", "external-secrets", "https://charts.external-secrets.io"}).
+		WithExec([]string{"helm", "repo", "add", "aws", "https://aws.github.io/eks-charts"}).
+		WithExec([]string{"helm", "repo", "add", "external-dns", "https://kubernetes-sigs.github.io/external-dns/"}).
+		WithExec([]string{"helm", "repo", "add", "argo", "https://argoproj.github.io/argo-helm"}).
+		WithExec([]string{"helm", "repo", "add", "firestartr-controller", "https://prefapp.github.io/charts/firestartr-controller"}).
+		WithExec([]string{"helm", "repo", "add", "argo-configuration-secrets", "https://prefapp.github.io/charts/argo-configuration-secrets"}).
+		WithExec([]string{"helm", "repo", "update"}).
+		WithExec([]string{"bash", "-c", awsSysServicesApplyScript()}).
+		Sync(ctx)
+
+	if err != nil {
+		errMsg := extractErrorMessage(err, "Failed to apply sys-services on the EKS cluster")
 		return nil, errors.New(errMsg)
 	}
 
