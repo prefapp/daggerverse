@@ -99,6 +99,12 @@ func (m *HydrateTfworkspaces) PatchClaimWithInferredProviders(
 
 		if claim.Name == claimName {
 
+			if err := validateNoExplicitContext(claim); err != nil {
+
+				return nil, err
+
+			}
+
 			foundClaim = claim
 
 			claimFileContents = fileContent
@@ -273,6 +279,28 @@ func (m *HydrateTfworkspaces) FindProvidersBy(
 	return context, nil
 }
 
+// validateNoExplicitContext rejects claims that define
+// providers.terraform.context: it is always inferred from the platform.
+func validateNoExplicitContext(claim *Claim) error {
+
+	if claim.Providers.Terraform.Context != nil {
+
+		return fmt.Errorf(
+			"claim %s must not define providers.terraform.context: it is inferred from the platform configuration",
+			claim.Name,
+		)
+
+	}
+
+	return nil
+
+}
+
+const resourceTypeWildcard = "*"
+
+// getContext finds the allowed claim entry for the resource type. An entry
+// that lists the resource type explicitly always wins; the "*" entry is only
+// used when no entry names the resource type.
 func getContext(
 
 	resourceType string,
@@ -285,27 +313,53 @@ func getContext(
 
 	fmt.Printf("🦖 Allowed claims: %v\n", allowedClaims)
 
-	for _, allowedClaim := range allowedClaims {
+	var match *firestartrAllowedClaim
 
-		if slices.Contains(allowedClaim.ResourceTypes, resourceType) {
+	for i := range allowedClaims {
 
-			fmt.Printf("Found allowed claim for resource type %s\n", resourceType)
+		if slices.Contains(allowedClaims[i].ResourceTypes, resourceType) {
 
-			for _, provider := range allowedClaim.Providers {
+			match = &allowedClaims[i]
 
-				context.Providers = append(context.Providers, Provider{Name: provider})
+			break
 
-			}
-
-			context.Backend = Backend{Name: allowedClaim.Backend}
-
-			return context, nil
-
-		} else {
-			fmt.Printf("No allowed claim for resource type %s\n", resourceType)
 		}
 
 	}
+
+	if match == nil {
+
+		for i := range allowedClaims {
+
+			if slices.Contains(allowedClaims[i].ResourceTypes, resourceTypeWildcard) {
+
+				match = &allowedClaims[i]
+
+				break
+
+			}
+
+		}
+
+	}
+
+	if match == nil {
+
+		fmt.Printf("No allowed claim for resource type %s\n", resourceType)
+
+		return context, nil
+
+	}
+
+	fmt.Printf("Found allowed claim for resource type %s\n", resourceType)
+
+	for _, provider := range match.Providers {
+
+		context.Providers = append(context.Providers, Provider{Name: provider})
+
+	}
+
+	context.Backend = Backend{Name: match.Backend}
 
 	return context, nil
 
