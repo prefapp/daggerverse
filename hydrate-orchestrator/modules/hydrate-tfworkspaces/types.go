@@ -19,8 +19,19 @@ type ImageData struct {
 }
 
 type Claim struct {
-	Name         string `yaml:"name"`
-	ResourceType string `yaml:"resourceType"`
+	Name         string         `yaml:"name" json:"name"`
+	ResourceType string         `yaml:"resourceType" json:"resourceType"`
+	Providers    ClaimProviders `yaml:"providers" json:"providers"`
+}
+
+type ClaimProviders struct {
+	Terraform ClaimTerraform `yaml:"terraform" json:"terraform"`
+}
+
+type ClaimTerraform struct {
+	// Context is a pointer so an explicit (even empty) context can be told
+	// apart from an absent one.
+	Context *map[string]any `yaml:"context" json:"context"`
 }
 
 type Cr struct {

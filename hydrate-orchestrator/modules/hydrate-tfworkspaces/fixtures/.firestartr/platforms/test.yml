@@ -8,3 +8,8 @@ allowedClaims:
     providers:
       - azure-provider-example
     backend: azure-backend-terraform
+  - resourceTypes:
+      - "*"
+    providers:
+      - fallback-provider-example
+    backend: fallback-backend-terraform
