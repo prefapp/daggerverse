@@ -283,7 +283,8 @@ func (m *HydrateTfworkspaces) FindProvidersBy(
 // providers.terraform.context: it is always inferred from the platform.
 func validateNoExplicitContext(claim *Claim) error {
 
-	if claim.Providers.Terraform.Context != nil {
+	// Key presence is what counts, whatever the value (object, null, empty...).
+	if _, defined := claim.Providers.Terraform["context"]; defined {
 
 		return fmt.Errorf(
 			"claim %s must not define providers.terraform.context: it is inferred from the platform configuration",

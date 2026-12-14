@@ -69,8 +69,16 @@ func TestValidateNoExplicitContext(t *testing.T) {
 	}{
 		{"no context", "name: a\nresourceType: x\nproviders:\n  terraform:\n    module: m\n", false},
 		{"no providers", "name: a\nresourceType: x\n", false},
+		{"providers null", "name: a\nresourceType: x\nproviders:\n", false},
+		{"terraform null", "name: a\nresourceType: x\nproviders:\n  terraform:\n", false},
+		{"similar key is not context", "name: a\nresourceType: x\nproviders:\n  terraform:\n    contextual: x\n", false},
 		{"explicit context", "name: a\nresourceType: x\nproviders:\n  terraform:\n    context:\n      backend:\n        name: b\n", true},
 		{"empty context", "name: a\nresourceType: x\nproviders:\n  terraform:\n    context: {}\n", true},
+		{"context null", "name: a\nresourceType: x\nproviders:\n  terraform:\n    context: null\n", true},
+		{"context tilde", "name: a\nresourceType: x\nproviders:\n  terraform:\n    context: ~\n", true},
+		{"bare context key", "name: a\nresourceType: x\nproviders:\n  terraform:\n    context:\n", true},
+		{"context empty string", "name: a\nresourceType: x\nproviders:\n  terraform:\n    context: \"\"\n", true},
+		{"context list", "name: a\nresourceType: x\nproviders:\n  terraform:\n    context: [a]\n", true},
 	}
 
 	for _, tt := range tests {
