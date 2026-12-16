@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.4](https://github.com/prefapp/daggerverse/compare/update-claims-features-v1.2.3...update-claims-features-v1.2.4) (2026-12-16)
+
+
+### Bug Fixes
+
+* update gh dependency ([#525](https://github.com/prefapp/daggerverse/issues/525)) ([3f868a5](https://github.com/prefapp/daggerverse/commit/3f868a560321a309c57a774bd27b279fcc8ecdaf))
+
 ## [1.2.3](https://github.com/prefapp/daggerverse/compare/update-claims-features-v1.2.2...update-claims-features-v1.2.3) (2026-09-17)
 
 
