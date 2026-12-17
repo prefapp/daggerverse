@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.6.1](https://github.com/prefapp/daggerverse/compare/hydrate-orchestrator-v6.6.0...hydrate-orchestrator-v6.6.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* update gh dependency ([#525](https://github.com/prefapp/daggerverse/issues/525)) ([3f868a5](https://github.com/prefapp/daggerverse/commit/3f868a560321a309c57a774bd27b279fcc8ecdaf))
+
 ## [6.6.0](https://github.com/prefapp/daggerverse/compare/hydrate-orchestrator-v6.5.0...hydrate-orchestrator-v6.6.0) (2026-12-07)
 
 

@@ -12,7 +12,7 @@
     {
       "name": "gh",
       "source": "github.com/prefapp/daggerverse/gh@main",
-      "pin": "3e0911c41e76560ccaa0e84a05de6786fe725778"
+      "pin": "ff5a8a4ef3dfd05ff83a90ba1055caac4613b713"
     },
     {
       "name": "hydrate-kubernetes",

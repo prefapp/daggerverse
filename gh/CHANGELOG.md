@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.2](https://github.com/prefapp/daggerverse/compare/gh-v1.4.1...gh-v1.4.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* update gh-commit version ([#523](https://github.com/prefapp/daggerverse/issues/523)) ([ff5a8a4](https://github.com/prefapp/daggerverse/commit/ff5a8a4ef3dfd05ff83a90ba1055caac4613b713))
+
 ## [1.4.1](https://github.com/prefapp/daggerverse/compare/gh-v1.4.0...gh-v1.4.1) (2026-04-15)
 
 
