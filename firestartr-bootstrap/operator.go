@@ -22,7 +22,7 @@ const (
 	chartVersionArgoCD            = "7.6.8"
 	chartVersionArgoEvents        = "2.4.10"
 	chartVersionArgoWorkflows     = "0.42.5"
-	chartVersionArgoConfigSecrets = "1.0.1"
+	chartVersionArgoConfigSecrets = "1.1.0"
 	// Dedicated AWS only.
 	chartVersionAwsLoadBalancerController = "3.6.2"
 	chartVersionFirestartrControllerAWS   = "4.3.0"
@@ -36,12 +36,27 @@ const awsToolsImage = "alpine/k8s:1.36.7"
 // It waits for the External Secrets and AWS Load Balancer Controller webhooks
 // before applying resources that those webhooks validate or mutate.
 func awsSysServicesApplyScript() string {
-	apply := "kubectl apply --server-side --force-conflicts --field-manager=firestartr-bootstrap -f -"
+	// Charts can ship a CRD and an object of that CRD in the same render (the
+	// ALB chart renders IngressClassParams next to its CRD). The first apply
+	// then fails with "no matches for kind" because the CRD is not established
+	// yet, so retry once after waiting for every CRD.
+	apply := "apply_manifests"
 	applyIn := func(namespace string) string {
-		return "kubectl apply -n " + namespace + " --server-side --force-conflicts --field-manager=firestartr-bootstrap -f -"
+		return "apply_manifests -n " + namespace
 	}
 	return strings.Join([]string{
 		"set -euo pipefail",
+		"apply_manifests() {",
+		"  local manifests",
+		"  manifests=$(mktemp)",
+		"  cat > \"$manifests\"",
+		"  if ! kubectl apply \"$@\" --server-side --force-conflicts --field-manager=firestartr-bootstrap -f \"$manifests\"; then",
+		"    echo \"Waiting for CRDs to be established before applying again\"",
+		"    kubectl wait --for=condition=Established crd --all --timeout=5m",
+		"    kubectl apply \"$@\" --server-side --force-conflicts --field-manager=firestartr-bootstrap -f \"$manifests\"",
+		"  fi",
+		"  rm -f \"$manifests\"",
+		"}",
 		"for ns in external-secrets external-dns firestartr argocd argo-events argo-workflows; do",
 		"  kubectl create namespace \"$ns\" --dry-run=client -o yaml | kubectl apply -f -",
 		"done",
@@ -49,13 +64,19 @@ func awsSysServicesApplyScript() string {
 		"kubectl -n external-secrets rollout status deployment/external-secrets-webhook --timeout=10m",
 		"curl -fsSL https://raw.githubusercontent.com/firestartr-pro/docs/refs/heads/main/site/raw/core/crds/v2.6.4/index.yaml | " + apply,
 		"helm template aws-load-balancer-controller aws/aws-load-balancer-controller -n kube-system --version " + chartVersionAwsLoadBalancerController + " --include-crds --values /sys-values/alb-values.yaml | " + apply,
+		// helm template generates a new webhook CA and certificate on every
+		// render. Restart the controller so it serves the certificate that
+		// matches the caBundle just applied, instead of the previous one.
+		"kubectl -n kube-system rollout restart deployment/aws-load-balancer-controller",
 		"kubectl -n kube-system rollout status deployment/aws-load-balancer-controller --timeout=10m",
 		"helm template external-dns external-dns/external-dns -n external-dns --version " + chartVersionExternalDns + " --include-crds --values /sys-values/external-dns-values.yaml | " + apply,
-		"helm template firestartr firestartr-controller/firestartr -n firestartr --version " + chartVersionFirestartrControllerAWS + " --include-crds --values /sys-values/firestartr-values.yaml | " + applyIn("firestartr"),
 		"helm template argocd argo/argo-cd -n argocd --version " + chartVersionArgoCD + " --include-crds --values /sys-values/argocd-values.yaml | " + apply,
 		"helm template argocd-configuration-secrets argo-configuration-secrets/argocd-configuration-secrets -n argocd --version " + chartVersionArgoConfigSecrets + " --include-crds --values /sys-values/argo-configuration-secrets-values.yaml | " + applyIn("argocd"),
 		"helm template argo-events argo/argo-events -n argo-events --version " + chartVersionArgoEvents + " --include-crds --values /sys-values/argo-events-values.yaml | " + apply,
 		"helm template argo-workflows argo/argo-workflows -n argo-workflows --version " + chartVersionArgoWorkflows + " --include-crds --values /sys-values/argo-workflows-values.yaml | " + apply,
+		// Last: the Firestartr chart renders Argo Events objects (EventBus,
+		// EventSource, Sensor) for the GitHub webhook, so the Argo CRDs must exist.
+		"helm template firestartr firestartr-controller/firestartr -n firestartr --version " + chartVersionFirestartrControllerAWS + " --include-crds --values /sys-values/firestartr-values.yaml | " + applyIn("firestartr"),
 	}, "\n")
 }
 

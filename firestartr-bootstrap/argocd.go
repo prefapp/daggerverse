@@ -184,12 +184,7 @@ func (m *FirestartrBootstrap) RenderArgoCDApplications(
 
 	argoCDData := ArgoCDConfig{
 
-		Name: fmt.Sprintf(
-			"app-firestartr-firestartr-%s-%s-%s-state-github",
-			m.Bootstrap.Env,
-			m.Bootstrap.Customer,
-			m.Bootstrap.Org,
-		),
+		Name: stateApplicationName(m.Bootstrap, "state-github"),
 
 		App: "state-github",
 
@@ -203,11 +198,7 @@ func (m *FirestartrBootstrap) RenderArgoCDApplications(
 
 	argoCDDataInfra := ArgoCDConfig{
 
-		Name: fmt.Sprintf("app-firestartr-firestartr-%s-%s-%s-state-infra",
-			m.Bootstrap.Env,
-			m.Bootstrap.Customer,
-			m.Bootstrap.Org,
-		),
+		Name: stateApplicationName(m.Bootstrap, "state-infra"),
 
 		App: "state-infra",
 
@@ -220,11 +211,7 @@ func (m *FirestartrBootstrap) RenderArgoCDApplications(
 
 	argoCDDataSecrets := ArgoCDConfig{
 
-		Name: fmt.Sprintf("app-firestartr-firestartr-%s-%s-%s-state-secrets",
-			m.Bootstrap.Env,
-			m.Bootstrap.Customer,
-			m.Bootstrap.Org,
-		),
+		Name: stateApplicationName(m.Bootstrap, "state-secrets"),
 
 		App: "state-secrets",
 
@@ -366,4 +353,16 @@ func addProjectDestination(
 		WithNewFile(fileName, modifiedYAMLString)
 
 	return outputDirectory, nil
+}
+
+// stateApplicationName returns the Argo CD Application name of a Firestartr
+// state repository. Argo CD copies the Application name into a label of every
+// resource it manages, and label values are limited to 63 characters. A
+// dedicated cluster belongs to a single customer, so the name does not repeat
+// the (empty) environment, the customer and the org.
+func stateApplicationName(b *Bootstrap, app string) string {
+	if b.isDedicatedDeployment() {
+		return "firestartr-" + app
+	}
+	return fmt.Sprintf("app-firestartr-firestartr-%s-%s-%s-%s", b.Env, b.Customer, b.Org, app)
 }

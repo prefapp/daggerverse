@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -263,6 +264,8 @@ func TestAWSDedicatedSysServiceFiles(t *testing.T) {
 		}
 	}
 
+	assertDedicatedWebhookRepos(t, files["kubernetes-sys-services/eks-managed/firestartr/values.yaml"])
+
 	var values struct {
 		ArgoEvents struct {
 			Host    string `yaml:"host"`
@@ -296,7 +299,10 @@ func TestAWSDedicatedSysServiceFiles(t *testing.T) {
 			SecretStoreKeysRefs map[string]string `yaml:"secretStoreKeysRefs"`
 		} `yaml:"controller"`
 		ProviderConfigs map[string]struct {
-			Config string `yaml:"config"`
+			Config  string `yaml:"config"`
+			Type    string `yaml:"type"`
+			Source  string `yaml:"source"`
+			Version string `yaml:"version"`
 		} `yaml:"providerConfigs"`
 	}
 	if err := yaml.Unmarshal([]byte(files["kubernetes-sys-services/eks-managed/firestartr/values.yaml"]), &values); err != nil {
@@ -321,6 +327,23 @@ func TestAWSDedicatedSysServiceFiles(t *testing.T) {
 	}
 	if len(backend) != 2 || backend["bucket"] != data.Bucket || backend["region"] != cfg.Region {
 		t.Errorf("tfstate backend must only hold bucket and region (IRSA), got %v", backend)
+	}
+	awsProvider, ok := values.ProviderConfigs["aws-firestartr-aws-demo"]
+	if !ok {
+		t.Fatal("missing the aws-<customer> provider config for TFWorkspaceClaims")
+	}
+	for name, provider := range values.ProviderConfigs {
+		// The FirestartrProviderConfig CRD requires type, config, source and version.
+		if provider.Type == "" || provider.Config == "" || provider.Source == "" || provider.Version == "" {
+			t.Errorf("provider config %s misses a field the CRD requires: %+v", name, provider)
+		}
+	}
+	var awsConfig map[string]string
+	if err := json.Unmarshal([]byte(awsProvider.Config), &awsConfig); err != nil {
+		t.Fatal(err)
+	}
+	if len(awsConfig) != 1 || awsConfig["region"] != cfg.Region {
+		t.Errorf("aws provider config must only hold the region (IRSA), got %v", awsConfig)
 	}
 
 	var alb struct {
@@ -513,6 +536,26 @@ func TestAWSSysServicesApplyScript(t *testing.T) {
 	if order("rollout status deployment/aws-load-balancer-controller") > order("helm template external-dns ") {
 		t.Error("the ALB webhook must be ready before other Services are applied")
 	}
+	if !(order("helm template aws-load-balancer-controller ") < order("rollout restart deployment/aws-load-balancer-controller") &&
+		order("rollout restart deployment/aws-load-balancer-controller") < order("rollout status deployment/aws-load-balancer-controller")) {
+		t.Error("the ALB controller must be restarted after each render, so it serves the new webhook certificate")
+	}
+	for _, before := range []string{"helm template argo-events ", "helm template argo-workflows "} {
+		if order(before) > order("helm template firestartr ") {
+			t.Errorf("%q must run before the firestartr chart, which renders Argo objects", before)
+		}
+	}
+	if order("apply_manifests() {") > order("helm template ") {
+		t.Error("apply_manifests must be defined before the first chart is applied")
+	}
+	if !strings.Contains(script, "kubectl wait --for=condition=Established crd --all") {
+		t.Error("apply_manifests must wait for CRDs before retrying")
+	}
+	for _, line := range strings.Split(script, "\n") {
+		if strings.HasPrefix(line, "helm template ") && !strings.Contains(line, "| apply_manifests") {
+			t.Errorf("chart must be applied through apply_manifests, which retries after CRDs are established: %s", line)
+		}
+	}
 
 	for file, version := range map[string]string{
 		"templates/deployment/azure_tenant.tmpl":                              chartVersionFirestartrControllerAWS,
@@ -637,5 +680,39 @@ func TestBootstrapExternalSecretKeys(t *testing.T) {
 				t.Error("rendered ExternalSecrets contain an empty path segment")
 			}
 		})
+	}
+}
+
+func TestStateApplicationNamesFitInALabel(t *testing.T) {
+	saas := &Bootstrap{Env: "pre", Customer: "acme", Org: "acme-org"}
+	if got := stateApplicationName(saas, "state-github"); got != "app-firestartr-firestartr-pre-acme-acme-org-state-github" {
+		t.Errorf("SaaS name changed: %q", got)
+	}
+	for _, bootstrap := range []*Bootstrap{testAWSBootstrap(), {DeploymentMode: DeploymentModeDedicated, CloudProviderName: CloudProviderAzure, Customer: "azprefapp", Org: "firestartr-azure-demo"}} {
+		for _, app := range []string{"state-github", "state-infra", "state-secrets"} {
+			// Argo CD writes the Application name into the app.kubernetes.io/instance label.
+			if name := stateApplicationName(bootstrap, app); len(name) > 63 || strings.Contains(name, "--") {
+				t.Errorf("dedicated Application name %q is not a valid label value", name)
+			}
+		}
+	}
+}
+
+// assertDedicatedWebhookRepos checks that Argo Events forwards pushes from every
+// repo the customer's own Argo CD syncs: the SaaS state repos plus
+// state-sys-services and state-argocd, which only dedicated deployments own.
+func assertDedicatedWebhookRepos(t *testing.T, firestartrValues string) {
+	t.Helper()
+	var values struct {
+		ArgoEvents struct {
+			Webhooks []string `yaml:"webhooks"`
+		} `yaml:"argoEvents"`
+	}
+	if err := yaml.Unmarshal([]byte(firestartrValues), &values); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"state-infra", "state-github", "state-secrets", "state-sys-services", "state-argocd"}
+	if !reflect.DeepEqual(values.ArgoEvents.Webhooks, want) {
+		t.Errorf("argoEvents.webhooks = %v, want %v", values.ArgoEvents.Webhooks, want)
 	}
 }

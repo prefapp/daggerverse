@@ -366,6 +366,7 @@ customer: "<customer-name>"
 | Repo targeting | `firestartr-<env>/<repo>` | `<bootstrap.Org>/<repo>` |
 | Cluster services | ESO only (pre-provisioned) | Installs ESO + nginx + cert-manager + external-dns + ArgoCD |
 | Webhook URL | `<customer>.events[.<env>].firestartr.dev` | `<customer>.events.<domain>` |
+| Repos whose pushes refresh ArgoCD (`argoEvents.webhooks`) | `state-infra`, `state-github`, `state-secrets` | the same plus `state-sys-services` and `state-argocd` |
 | Secret refs | AWS Parameter Store paths | Azure Key Vault dash-delimited names |
 | Deployment values | `values.tmpl` (AWS/ALB/IAM) | `azure_values.tmpl` (Azure/nginx/MI) |
 
@@ -458,6 +459,7 @@ github:
 | Cluster services | pre-provisioned | ESO, AWS Load Balancer Controller, external-dns (Route 53), Firestartr, ArgoCD, argo-events, argo-workflows |
 | Ingress | ALB | ALB with `certificate_arn` (no nginx or cert-manager) |
 | Webhook URL | `<customer>.events[.<env>].firestartr.dev` | `<customer>.events.<domain>` |
+| Repos whose pushes refresh ArgoCD (`argoEvents.webhooks`) | `state-infra`, `state-github`, `state-secrets` | the same plus `state-sys-services` and `state-argocd` |
 | IAM roles | `Firestartr-<customer>`, `FirestartrExternalSecretsStore-<customer>` (derived) | pre-created IRSA roles from the credentials file |
 | Deployment values | `app-firestartr`, `values.tmpl` | `state-sys-services`, `kubernetes-sys-services/<deploymentPlatform>/`, `aws_values.tmpl` |
 | Final SecretStore | `<customer>-aws-parameter-store` | `firestartr-firestartr-secret-store` (created by the Firestartr chart) |

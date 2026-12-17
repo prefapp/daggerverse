@@ -185,9 +185,12 @@ func TestArgoConfigurationSecretsHTTPRepository(t *testing.T) {
 	for field, want := range map[string]string{
 		"releaseName": "argocd-configuration-secrets",
 		"registry":    "https://prefapp.github.io/charts/argo-configuration-secrets",
-		"version":     "1.0.1",
-		"chart":       "argo-configuration-secrets/argocd-configuration-secrets",
-		"namespace":   "argocd",
+		// Must match the version cmd-apply-sys-services installs. 1.1.0 is the
+		// first version that reads githubAppId/githubAppInstallationId from a
+		// {remoteRef} map, which the AWS and Azure values use.
+		"version":   chartVersionArgoConfigSecrets,
+		"chart":     "argo-configuration-secrets/argocd-configuration-secrets",
+		"namespace": "argocd",
 	} {
 		if release[field] != want {
 			t.Errorf("%s = %q, want %q", field, release[field], want)
@@ -443,6 +446,7 @@ func TestAzureDedicatedSysServiceFilesAreUnchanged(t *testing.T) {
 			t.Errorf("missing %s", file)
 		}
 	}
+	assertDedicatedWebhookRepos(t, files["kubernetes-sys-services/firestartr-aks/firestartr/values.yaml"])
 	if !strings.Contains(files["kubernetes-sys-services/firestartr-aks/external-dns/values.yaml"], `azure.workload.identity/client-id: "external-dns-client-id"`) {
 		t.Error("external-dns values must use the external-dns Managed Identity")
 	}

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 PORT=-1  # Populated later by the script
-CREDENTIALS_FILE="./boot/CredentialsFile.yaml"
-BOOTSTRAP_FILE="./boot/BootstrapFile.yaml"
+CREDENTIALS_FILE="${CREDENTIALS_FILE:-./boot/CredentialsFile.yaml}"
+BOOTSTRAP_FILE="${BOOTSTRAP_FILE:-./boot/BootstrapFile.yaml}"
 VOLUME_ID="${VOLUME_ID:-}"
 CLUSTER_NAME="${CLUSTER_NAME:-}"
 CREATE_CLUSTER=false
