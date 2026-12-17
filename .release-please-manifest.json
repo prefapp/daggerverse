@@ -4,7 +4,7 @@
    "firestartr-bootstrap": "1.5.0",
    "notify-and-hydrate-state": "1.4.2",
    "hydrate-orchestrator": "6.6.0",
-   "gh": "1.4.1",
+   "gh": "1.4.2",
    "validate-crds": "2.0.0",
    "kind": "2.0.0",
    "update-claims-features": "1.2.3"
