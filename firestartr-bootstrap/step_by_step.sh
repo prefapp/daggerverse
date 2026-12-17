@@ -318,10 +318,17 @@ execute_step "$ACTION" dagger \
     --cache-volume="${VOLUME_ID}"
 
 
+# yaml_has FILE KEY VALUE: true if FILE has a line "KEY: VALUE", at any indentation,
+# with VALUE unquoted, 'single-' or "double-quoted", and an optional trailing comment.
+yaml_has() {
+    grep -qE "^[[:space:]]*$2:[[:space:]]*($3|\"$3\"|'$3')[[:space:]]*(#.*)?\$" "$1"
+}
+
+
 # Apply sys-services on dedicated deployments only
-if grep -q '^deploymentMode: *dedicated' "${BOOTSTRAP_FILE}"; then
+if yaml_has "${BOOTSTRAP_FILE}" deploymentMode dedicated; then
     SYS_SERVICES_ARGS=()
-    if grep -qE '^[[:space:]]+name:[[:space:]]*"?aws"?[[:space:]]*(#.*)?$' "${CREDENTIALS_FILE}"; then
+    if yaml_has "${CREDENTIALS_FILE}" name aws; then
         # AWS: external-dns uses the external_dns_role_arn IRSA role
         TARGET_CLUSTER="EKS"
     else
@@ -357,7 +364,7 @@ execute_step "$ACTION" dagger \
     --cache-volume="${VOLUME_ID}"
 
 
-if grep -q '^deploymentMode: *dedicated' "${BOOTSTRAP_FILE}"; then
+if yaml_has "${BOOTSTRAP_FILE}" deploymentMode dedicated; then
     ACTION=$(prompt_or_auto "Create sys-service Helm repositories PR in .firestartr?" "Creating sys-service Helm repositories PR")
     execute_step "$ACTION" dagger \
         --bootstrap-file="${BOOTSTRAP_FILE}" \
