@@ -206,7 +206,7 @@ All the parameters must be filled. When copy pasting this file, `<placeholders>`
 
 - `org`: name of the GitHub organization where Firestartr will be installed.
 - `deploymentMode`: deployment topology. `saas` (default, can be omitted) targets the shared `firestartr-<env>` org on AWS. `dedicated` targets the customer's own GitHub org and Kubernetes cluster: AKS when `cloudProvider.name` is `azure`, EKS when it is `aws`.
-- `deploymentPlatform`: **Dedicated AWS only, optional.** Folder under `state-sys-services/kubernetes-sys-services/` for the sys-services, and the external-dns TXT owner ID. Defaults to `firestartr-eks`; set it (for example to `eks-managed`) for a cluster that already uses another folder.
+- `deploymentPlatform`: **Dedicated AWS only, optional.** Folder under `state-sys-services/kubernetes-sys-services/` for the sys-services, and the external-dns TXT owner ID. Defaults to `firestartr-eks`; set it (for example to `eks-managed`) for a cluster that already uses another folder. At most 34 characters: ArgoCD names each ApplicationSet `<deploymentPlatform>-<sys-service>` and uses the name as a label value, limited to 63 characters.
 - `env`: **SaaS only.** Environment where the deployment and ArgoCD application will be created. Can be either `pre` or `pro`, resulting in commits to the `firestartr-<env>` organization. **Omit for dedicated deployments.**
 - `domain`: **Dedicated only.** Fully-qualified base domain for the deployment (e.g. `azure-pre.firestartr.dev`). The webhook URL will be `https://<customer>.events.<domain>`. **Omit for SaaS deployments.**
 - `customer`: name used for the org internally, to compose the parameter store paths (e.g. `/firestartr/<customer>/fs-<customer>-admin/app-id` in SaaS, `/firestartr/fs-<customer>-admin/app-id` in dedicated AWS). Must be set even if it matches the org name.
@@ -433,7 +433,7 @@ github:
    - `/firestartr/fs-<customer>-admin/...`, `-argocd/...`, `-state/...`, `-checks/...` and `-import/...` with the same three parameters
 
    The bootstrap pushes `/firestartr/prefapp-bot-pat`, `/firestartr/firestartr-cli-version` and `/firestartr/github-webhook/secret` itself.
-7. These IRSA roles. Each one must allow `sts:AssumeRoleWithWebIdentity` from the cluster OIDC provider for **exactly these subjects** (`<issuer>:sub`) and audience `sts.amazonaws.com`. `cmd-validate-bootstrap` checks every trust policy.
+7. These IRSA roles. Each one must allow `sts:AssumeRoleWithWebIdentity` from the cluster OIDC provider for these subjects, with a `<issuer>:sub` condition (`StringEquals`, or a `StringLike` pattern such as `system:serviceaccount:firestartr:*`). If it sets `<issuer>:aud`, it must allow `sts.amazonaws.com`. `cmd-validate-bootstrap` checks every trust policy and rejects one with no `sub` condition, which would let any pod of the cluster assume the role.
 
    | Credentials field | Service account subjects | Permissions |
    |---|---|---|

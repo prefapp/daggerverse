@@ -112,7 +112,23 @@ func validateAWSDedicatedConfig(bootstrap *Bootstrap, cfg ConfigProvider) []stri
 	if bootstrap.DeploymentPlatform != "" && !platformFolderPattern.MatchString(bootstrap.DeploymentPlatform) {
 		errs = append(errs, fmt.Sprintf("deploymentPlatform must be a lowercase folder name, got %q", bootstrap.DeploymentPlatform))
 	}
+	if max := maxDeploymentPlatformLength(awsDedicatedSysServices()); len(bootstrap.DeploymentPlatform) > max {
+		errs = append(errs, fmt.Sprintf(
+			"deploymentPlatform must be at most %d characters (ArgoCD names <platform>-<sys-service> and uses it as a label value, limited to 63), got %d",
+			max, len(bootstrap.DeploymentPlatform),
+		))
+	}
 	return errs
+}
+
+// maxDeploymentPlatformLength is the longest platform name for which every
+// ApplicationSet name, <platform>-<service>, fits in a 63-character label value.
+func maxDeploymentPlatformLength(services []dedicatedSysService) int {
+	longest := 0
+	for _, service := range services {
+		longest = max(longest, len(service.Name))
+	}
+	return 63 - len("-") - longest
 }
 
 // ValidateAWSDedicated runs every validation of a dedicated AWS deployment and
@@ -396,7 +412,10 @@ func checkIRSATrustPolicy(document, issuerHost string, subjects []string) error 
 
 	providerSuffix := ":oidc-provider/" + issuerHost
 	subKey := issuerHost + ":sub"
+	audKey := issuerHost + ":aud"
 	trustsIssuer := false
+	unrestricted := false
+	badAudience := false
 	missing := map[string]bool{}
 	for _, subject := range subjects {
 		missing[subject] = true
@@ -421,17 +440,28 @@ func checkIRSATrustPolicy(document, issuerHost string, subjects []string) error 
 		restricted := false
 		for operator, conditions := range statement.Condition {
 			for key, values := range conditions {
-				if key != subKey {
-					continue
-				}
-				restricted = true
-				if operator == "StringEquals" || operator == "StringLike" {
-					patterns = append(patterns, values...)
+				switch key {
+				case subKey:
+					restricted = true
+					if operator == "StringEquals" || operator == "StringLike" {
+						patterns = append(patterns, values...)
+					}
+				case audKey:
+					// EKS projects service account tokens with this audience.
+					// A missing aud condition still works; a different one does not.
+					if !matchesAnyIAMPattern(values, irsaAudience) {
+						badAudience = true
+					}
 				}
 			}
 		}
+		if !restricted {
+			// Without a sub condition any pod in the cluster can assume the role.
+			unrestricted = true
+			continue
+		}
 		for subject := range missing {
-			if !restricted || matchesAnyIAMPattern(patterns, subject) {
+			if matchesAnyIAMPattern(patterns, subject) {
 				delete(missing, subject)
 			}
 		}
@@ -440,11 +470,20 @@ func checkIRSATrustPolicy(document, issuerHost string, subjects []string) error 
 	if !trustsIssuer {
 		return fmt.Errorf("trust policy does not allow sts:AssumeRoleWithWebIdentity from the OIDC provider of %s", issuerHost)
 	}
+	if unrestricted {
+		return fmt.Errorf("trust policy lets any service account of the cluster assume the role: add a %s condition for %s", subKey, strings.Join(subjects, ", "))
+	}
+	if badAudience {
+		return fmt.Errorf("trust policy condition %s must allow %q", audKey, irsaAudience)
+	}
 	if len(missing) > 0 {
 		return fmt.Errorf("trust policy does not allow service accounts: %s", strings.Join(sortedKeys(missing), ", "))
 	}
 	return nil
 }
+
+// irsaAudience is the audience of the service account tokens EKS projects for IRSA.
+const irsaAudience = "sts.amazonaws.com"
 
 // matchesAnyIAMPattern matches value against IAM StringLike patterns, where
 // "*" matches any sequence and "?" any single character. Exact values from

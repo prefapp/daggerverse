@@ -111,6 +111,21 @@ func TestValidateAWSDedicatedConfig(t *testing.T) {
 			t.Errorf("expected %q, got:\n%s", want, errs)
 		}
 	}
+
+	// ApplicationSet names are <platform>-<service> and become label values.
+	max := maxDeploymentPlatformLength(awsDedicatedSysServices())
+	if max != 63-len("-aws-load-balancer-controller") {
+		t.Errorf("max platform length = %d, want the budget left by the longest service", max)
+	}
+	bootstrap = testAWSBootstrap()
+	bootstrap.DeploymentPlatform = strings.Repeat("a", max)
+	if errs := validateAWSDedicatedConfig(bootstrap, testAWSConfig()); len(errs) != 0 {
+		t.Errorf("platform of %d characters rejected: %v", max, errs)
+	}
+	bootstrap.DeploymentPlatform = strings.Repeat("a", max+1)
+	if errs := strings.Join(validateAWSDedicatedConfig(bootstrap, testAWSConfig()), "\n"); !strings.Contains(errs, "deploymentPlatform must be at most") {
+		t.Errorf("expected a too-long platform to be rejected, got %q", errs)
+	}
 }
 
 // infraTrustPolicy mirrors the IRSA trust policy of the aws-demo infra stack.
@@ -151,6 +166,20 @@ func TestCheckIRSATrustPolicy(t *testing.T) {
 	err = checkIRSATrustPolicy(infraTrustPolicy("StringEquals", subjects...), "oidc.eks.eu-west-1.amazonaws.com/id/OTHER", subjects)
 	if err == nil || !strings.Contains(err.Error(), "does not allow sts:AssumeRoleWithWebIdentity") {
 		t.Fatalf("expected a trust policy for another cluster to be rejected, got %v", err)
+	}
+
+	// No sub condition: any service account of the cluster could assume the role.
+	open := `{"Statement":[{"Effect":"Allow","Action":"sts:AssumeRoleWithWebIdentity",` +
+		`"Principal":{"Federated":"arn:aws:iam::` + testAccount + `:oidc-provider/` + issuer + `"},` +
+		`"Condition":{"StringEquals":{"` + issuer + `:aud":"sts.amazonaws.com"}}}]}`
+	if err := checkIRSATrustPolicy(open, issuer, subjects); err == nil || !strings.Contains(err.Error(), "any service account") {
+		t.Fatalf("expected a trust policy without a sub condition to be rejected, got %v", err)
+	}
+
+	// A wrong audience breaks IRSA; a missing one (the StringEquals case above) works.
+	wrongAud := strings.Replace(infraTrustPolicy("StringLike", subjects...), `"sts.amazonaws.com"`, `"other"`, 1)
+	if err := checkIRSATrustPolicy(wrongAud, issuer, subjects); err == nil || !strings.Contains(err.Error(), ":aud must allow") {
+		t.Fatalf("expected a wrong audience to be rejected, got %v", err)
 	}
 
 	// A single Statement object and Action list are valid IAM too.
