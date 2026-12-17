@@ -1,5 +1,7 @@
 package main
 
+import "encoding/json"
+
 type ImageMatrix struct {
 	Images []ImageData `json:"images"`
 }
@@ -19,8 +21,16 @@ type ImageData struct {
 }
 
 type Claim struct {
-	Name         string `yaml:"name"`
-	ResourceType string `yaml:"resourceType"`
+	Name         string         `yaml:"name" json:"name"`
+	ResourceType string         `yaml:"resourceType" json:"resourceType"`
+	Providers    ClaimProviders `yaml:"providers" json:"providers"`
+}
+
+type ClaimProviders struct {
+	// Terraform keeps the raw values by key so that the presence of a key can
+	// be told apart from its value: `context: null` and a bare `context:` must
+	// count as defined, which a typed field cannot express.
+	Terraform map[string]json.RawMessage `yaml:"terraform" json:"terraform"`
 }
 
 type Cr struct {
