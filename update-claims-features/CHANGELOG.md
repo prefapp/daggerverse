@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.2.4](https://github.com/prefapp/daggerverse/compare/update-claims-features-v1.2.3...update-claims-features-v1.2.4) (2026-12-16)
+## [1.2.4](https://github.com/prefapp/daggerverse/compare/update-claims-features-v1.2.3...update-claims-features-v1.2.4) (2026-12-17)
 
 
 ### Bug Fixes
