@@ -9,6 +9,44 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// rootApplicationNames are the root Argo CD Applications of a dedicated
+// deployment. They create every other Application and ApplicationSet.
+var rootApplicationNames = []string{"apps", "sys-services"}
+
+// rootApplicationsDir is where the sys-services apply containers mount the root Applications.
+const rootApplicationsDir = "/root-apps"
+
+// applyRootApplicationsCommand applies the root Applications once Argo CD is
+// installed. Before the state-argocd PR is merged they report that their path
+// does not exist; Argo CD syncs them as soon as it is.
+var applyRootApplicationsCommand = []string{
+	"kubectl", "apply", "--server-side", "--force-conflicts",
+	"--field-manager=firestartr-bootstrap", "-f", rootApplicationsDir,
+}
+
+// rootApplications renders the root Applications exactly as they are pushed to
+// state-argocd, so that the files applied to the cluster and the ones in Git match.
+func (m *FirestartrBootstrap) rootApplications() (map[string]string, error) {
+	hierarchy, err := renderDedicatedArgoCDHierarchy(m.Bootstrap.Org, m.Bootstrap.deploymentPlatform(), m.dedicatedSysServices())
+	if err != nil {
+		return nil, err
+	}
+	return rootApplicationFiles(hierarchy)
+}
+
+func rootApplicationFiles(hierarchy map[string]string) (map[string]string, error) {
+	files := map[string]string{}
+	for _, name := range rootApplicationNames {
+		file := fmt.Sprintf("Application.%s.yaml", name)
+		content, ok := hierarchy[file]
+		if !ok {
+			return nil, fmt.Errorf("root application %s was not rendered", file)
+		}
+		files[file] = content
+	}
+	return files, nil
+}
+
 func renderDedicatedArgoCDHierarchy(org string, platform string, services []dedicatedSysService) (map[string]string, error) {
 	files := make(map[string]string)
 	writeManifest := func(file string, manifest interface{}) error {
@@ -26,7 +64,7 @@ func renderDedicatedArgoCDHierarchy(org string, platform string, services []dedi
 		"automated":   map[string]interface{}{"prune": true},
 		"syncOptions": []string{"PruneLast=true", "CreateNamespace=true", "ServerSideApply=true"},
 	}
-	for _, name := range []string{"apps", "sys-services"} {
+	for _, name := range rootApplicationNames {
 		manifest := map[string]interface{}{
 			"apiVersion": "argoproj.io/v1alpha1",
 			"kind":       "Application",

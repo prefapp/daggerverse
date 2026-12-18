@@ -393,6 +393,17 @@ func (m *FirestartrBootstrap) ValidateBootstrap(
 		errorMsgs = append(errorMsgs, err.Error())
 	}
 
+	// Fail before anything is created if the defaultGroup team is missing. The
+	// GitHub App credentials are only loaded in later steps; in dedicated
+	// deployments the operator PAT pushes to the customer org, so it can read
+	// its teams (in SaaS it belongs to firestartr-<env>, not to the customer org).
+	if m.isDedicatedDeployment() {
+		err = m.CheckIfDefaultGroupExists(ctx, dag.SetSecret("operator-pat", m.Creds.GithubApp.OperatorPat))
+		if err != nil {
+			errorMsgs = append(errorMsgs, fmt.Sprintf("defaultGroup %q: %s", m.Bootstrap.DefaultGroup, err))
+		}
+	}
+
 	err = m.ValidateKindKubernetesConnection(ctx, kubeconfig, kindSvc, kindClusterName)
 	if err != nil {
 		errorMsgs = append(errorMsgs, err.Error())

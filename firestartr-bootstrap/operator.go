@@ -520,6 +520,10 @@ func (m *FirestartrBootstrap) ApplySysServicesWithValues(
 
 	kubeconfigDir := aksCtr.Directory("/root/.kube")
 	valuesDir := directoryFromFiles(values)
+	rootApplications, err := m.rootApplications()
+	if err != nil {
+		return nil, err
+	}
 
 	ctr, err := dag.Container().
 		From("ghcr.io/helmfile/helmfile:latest").
@@ -527,6 +531,7 @@ func (m *FirestartrBootstrap) ApplySysServicesWithValues(
 		WithMountedDirectory("/root/.kube", kubeconfigDir).
 		WithEnvVariable("KUBECONFIG", "/root/.kube/config").
 		WithDirectory("/sys-values", valuesDir).
+		WithDirectory(rootApplicationsDir, directoryFromFiles(rootApplications)).
 		WithExec([]string{"helm", "repo", "add", "external-secrets", "https://charts.external-secrets.io"}).
 		WithExec([]string{"helm", "repo", "add", "ingress-nginx", "https://kubernetes.github.io/ingress-nginx"}).
 		WithExec([]string{"helm", "repo", "add", "jetstack", "https://charts.jetstack.io"}).
@@ -535,6 +540,7 @@ func (m *FirestartrBootstrap) ApplySysServicesWithValues(
 		WithExec([]string{"helm", "repo", "add", "prefapp", "https://prefapp.github.io/charts"}).
 		WithExec([]string{"helm", "repo", "update"}).
 		WithExec([]string{"sh", "-c", sysServicesApplyScript()}).
+		WithExec(applyRootApplicationsCommand).
 		Sync(ctx)
 
 	if err != nil {
@@ -560,6 +566,10 @@ func (m *FirestartrBootstrap) applySysServicesAWS(ctx context.Context) (*dagger.
 	if err != nil {
 		return nil, err
 	}
+	rootApplications, err := m.rootApplications()
+	if err != nil {
+		return nil, err
+	}
 
 	ctr := dag.Container().
 		From(awsToolsImage).
@@ -575,6 +585,7 @@ func (m *FirestartrBootstrap) applySysServicesAWS(ctx context.Context) (*dagger.
 		WithEnvVariable("KUBECONFIG", "/root/.kube/config").
 		WithEnvVariable("BUST_CACHE", time.Now().String()).
 		WithDirectory("/sys-values", directoryFromFiles(values)).
+		WithDirectory(rootApplicationsDir, directoryFromFiles(rootApplications)).
 		WithExec([]string{
 			"aws", "eks", "update-kubeconfig",
 			"--name", cfg.EksClusterName,
@@ -590,6 +601,7 @@ func (m *FirestartrBootstrap) applySysServicesAWS(ctx context.Context) (*dagger.
 		WithExec([]string{"helm", "repo", "add", "argo-configuration-secrets", "https://prefapp.github.io/charts/argo-configuration-secrets"}).
 		WithExec([]string{"helm", "repo", "update"}).
 		WithExec([]string{"bash", "-c", awsSysServicesApplyScript()}).
+		WithExec(applyRootApplicationsCommand).
 		Sync(ctx)
 
 	if err != nil {

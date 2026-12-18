@@ -745,3 +745,56 @@ func assertDedicatedWebhookRepos(t *testing.T, firestartrValues string) {
 		t.Errorf("argoEvents.webhooks = %v, want %v", values.ArgoEvents.Webhooks, want)
 	}
 }
+
+// The root Applications applied in cmd-apply-sys-services must be the same
+// files pushed to state-argocd, for both dedicated providers.
+func TestRootApplicationsMatchStateArgoCD(t *testing.T) {
+	for _, tc := range []struct {
+		platform string
+		services []dedicatedSysService
+	}{
+		{DeploymentPlatformEKS, awsDedicatedSysServices()},
+		{DeploymentPlatformAKS, azureDedicatedSysServices()},
+	} {
+		hierarchy, err := renderDedicatedArgoCDHierarchy("example-org", tc.platform, tc.services)
+		if err != nil {
+			t.Fatal(err)
+		}
+		roots, err := rootApplicationFiles(hierarchy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(roots) != len(rootApplicationNames) {
+			t.Fatalf("%s: got %d root applications, want %d", tc.platform, len(roots), len(rootApplicationNames))
+		}
+		for _, name := range rootApplicationNames {
+			file := "Application." + name + ".yaml"
+			if roots[file] == "" || roots[file] != hierarchy[file] {
+				t.Errorf("%s: %s differs from the state-argocd manifest", tc.platform, file)
+			}
+			var app struct {
+				Kind     string `yaml:"kind"`
+				Metadata struct {
+					Name string `yaml:"name"`
+				} `yaml:"metadata"`
+				Spec struct {
+					Source struct {
+						RepoURL string `yaml:"repoURL"`
+					} `yaml:"source"`
+				} `yaml:"spec"`
+			}
+			if err := yaml.Unmarshal([]byte(roots[file]), &app); err != nil {
+				t.Fatal(err)
+			}
+			if app.Kind != "Application" || app.Metadata.Name != name || app.Spec.Source.RepoURL != "https://github.com/example-org/state-argocd" {
+				t.Errorf("%s: unexpected root application %+v", tc.platform, app)
+			}
+		}
+	}
+	if _, err := rootApplicationFiles(map[string]string{}); err == nil {
+		t.Error("expected an error when a root application is not rendered")
+	}
+	if got := applyRootApplicationsCommand[len(applyRootApplicationsCommand)-1]; got != rootApplicationsDir {
+		t.Errorf("apply command reads %q, want the mounted %q", got, rootApplicationsDir)
+	}
+}
