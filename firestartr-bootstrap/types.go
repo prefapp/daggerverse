@@ -109,38 +109,95 @@ type AdditionalBranch struct {
 const DeploymentModeSaaS = "saas"
 const DeploymentModeDedicated = "dedicated"
 
-// DeploymentPlatformAKS is the hardcoded platform name for dedicated Azure deployments.
+// DeploymentPlatformAKS is the platform name for dedicated Azure deployments.
 const DeploymentPlatformAKS = "firestartr-aks"
 
+// DeploymentPlatformEKS is the default platform name for dedicated AWS
+// deployments. It can be overridden with Bootstrap.DeploymentPlatform (for
+// example "eks-managed" for clusters that already use that folder).
+const DeploymentPlatformEKS = "firestartr-eks"
+
+// Cloud provider names accepted in Credentialsfile.cloudProvider.name.
+const CloudProviderAWS = "aws"
+const CloudProviderAzure = "azure"
+
+// DedicatedFirestartrReleaseName is the Helm release name of the Firestartr
+// controller chart in dedicated deployments (see azure_tenant.tmpl).
+const DedicatedFirestartrReleaseName = "firestartr"
+
+// DedicatedAWSSecretStoreName is the SecretStore that the firestartr-controller
+// chart creates in the deployed EKS cluster: "<release>-<chart>-secret-store".
+const DedicatedAWSSecretStoreName = DedicatedFirestartrReleaseName + "-firestartr-secret-store"
+
 type Bootstrap struct {
-	Env                           string      `yaml:"env"`
-	Firestartr                    Firestartr  `yaml:"firestartr"`
-	PushFiles                     PushFiles   `yaml:"pushFiles"`
-	Org                           string      `yaml:"org"`
-	Customer                      string      `yaml:"customer"`
-	Components                    []Component `yaml:"components"`
-	DefaultSystemName             string      `yaml:"defaultSystemName"`
-	DefaultDomainName             string      `yaml:"defaultDomainName"`
-	DefaultFirestartrGroup        string      `yaml:"defaultFirestartrGroup"`
-	DefaultBranch                 string      `yaml:"defaultBranch"`
-	DefaultBranchStrategy         string      `yaml:"defaultBranchStrategy"`
-	DefaultOrgPermissions         string      `yaml:"defaultOrgPermissions"`
-	DefaultGroup                  string      `yaml:"defaultGroup"`
-	CreateWebhook                 bool        `yaml:"createWebhook"`
-	FinalSecretStoreName          string      `yaml:"finalSecretStoreName"`
-	DeploymentMode                string      `yaml:"deploymentMode"` // "saas" (default) or "dedicated"
-	Domain                        string      `yaml:"domain"`         // Base domain for dedicated deployments
-	WebhookUrl                    string      // Autocalculated
-	WebhookSecretRef              string      // Autocalculated
-	PrefappBotPatSecretRef        string      // Autocalculated
-	FirestartrCliVersionSecretRef string      // Autocalculated
-	HasFreePlan                   bool        // Autocalculated
+	Env                    string      `yaml:"env"`
+	Firestartr             Firestartr  `yaml:"firestartr"`
+	PushFiles              PushFiles   `yaml:"pushFiles"`
+	Org                    string      `yaml:"org"`
+	Customer               string      `yaml:"customer"`
+	Components             []Component `yaml:"components"`
+	DefaultSystemName      string      `yaml:"defaultSystemName"`
+	DefaultDomainName      string      `yaml:"defaultDomainName"`
+	DefaultFirestartrGroup string      `yaml:"defaultFirestartrGroup"`
+	DefaultBranch          string      `yaml:"defaultBranch"`
+	DefaultBranchStrategy  string      `yaml:"defaultBranchStrategy"`
+	DefaultOrgPermissions  string      `yaml:"defaultOrgPermissions"`
+	DefaultGroup           string      `yaml:"defaultGroup"`
+	CreateWebhook          bool        `yaml:"createWebhook"`
+	FinalSecretStoreName   string      `yaml:"finalSecretStoreName"`
+	DeploymentMode         string      `yaml:"deploymentMode"` // "saas" (default) or "dedicated"
+	Domain                 string      `yaml:"domain"`         // Base domain for dedicated deployments
+	// DeploymentPlatform overrides the kubernetes-sys-services/<platform> folder
+	// of dedicated AWS deployments. Defaults to DeploymentPlatformEKS.
+	DeploymentPlatform            string `yaml:"deploymentPlatform"`
+	CloudProviderName             string `yaml:"-"` // Autocalculated from the credentials file
+	SSMPrefix                     string `yaml:"-"` // Autocalculated: SSM path prefix of the Firestartr parameters
+	WebhookUrl                    string // Autocalculated
+	WebhookSecretRef              string // Autocalculated
+	PrefappBotPatSecretRef        string // Autocalculated
+	FirestartrCliVersionSecretRef string // Autocalculated
+	HasFreePlan                   bool   // Autocalculated
 }
 
 // isDedicatedDeployment returns true when the bootstrap is configured for a
-// dedicated (non-SaaS, currently Azure) deployment.
+// dedicated (non-SaaS) deployment, on any cloud provider.
 func (b *Bootstrap) isDedicatedDeployment() bool {
 	return b.DeploymentMode == DeploymentModeDedicated
+}
+
+// isDedicatedAWS returns true for a dedicated deployment on EKS.
+func (b *Bootstrap) isDedicatedAWS() bool {
+	return b.isDedicatedDeployment() && b.CloudProviderName == CloudProviderAWS
+}
+
+// isDedicatedAzure returns true for a dedicated deployment on AKS. Any
+// dedicated deployment that is not AWS keeps the original Azure behaviour.
+func (b *Bootstrap) isDedicatedAzure() bool {
+	return b.isDedicatedDeployment() && !b.isDedicatedAWS()
+}
+
+// ssmPrefix returns the SSM Parameter Store prefix of the Firestartr
+// parameters. SaaS accounts are shared by several customers, so parameters
+// live under /firestartr/<customer>. A dedicated AWS account belongs to a
+// single customer and uses /firestartr directly; the GitHub App names
+// (fs-<customer>[-<app>]) keep identifying each app.
+func (b *Bootstrap) ssmPrefix() string {
+	if b.isDedicatedAWS() {
+		return "/firestartr"
+	}
+	return "/firestartr/" + b.Customer
+}
+
+// deploymentPlatform returns the kubernetes-sys-services/<platform> folder
+// used by dedicated deployments.
+func (b *Bootstrap) deploymentPlatform() string {
+	if b.isDedicatedAWS() {
+		if b.DeploymentPlatform != "" {
+			return b.DeploymentPlatform
+		}
+		return DeploymentPlatformEKS
+	}
+	return DeploymentPlatformAKS
 }
 
 type PushFiles struct {
@@ -233,6 +290,30 @@ type ConfigProvider struct {
 	// bootstrap SP credentials under the standard client_secret JSON key.
 	// It is never read from the credentials file.
 	ClientSecret string `json:"client_secret,omitempty" yaml:"-"`
+
+	// AWS dedicated (EKS) fields. Only read when deploymentMode is "dedicated"
+	// and cloudProvider.name is "aws". The static access_key/secret_key/token
+	// above are used only by the bootstrap (kind cluster, validations and the
+	// initial sys-services install); the deployed state uses these IRSA roles.
+	EksClusterName   string `json:"eks_cluster_name,omitempty" yaml:"eks_cluster_name"`
+	EksOidcIssuerUrl string `json:"eks_oidc_issuer_url,omitempty" yaml:"eks_oidc_issuer_url"`
+	// IRSA role for the Firestartr controller and tf-planner service accounts.
+	ControllerRoleArn string `json:"controller_role_arn,omitempty" yaml:"controller_role_arn"`
+	// IRSA role for the SecretStore of the Firestartr chart (SSM read).
+	ExternalSecretsRoleArn string `json:"external_secrets_role_arn,omitempty" yaml:"external_secrets_role_arn"`
+	// IRSA role for ArgoCD and argocd-configuration-secrets (SSM read).
+	ArgocdConfigSecretsRoleArn string `json:"argocd_config_secrets_role_arn,omitempty" yaml:"argocd_config_secrets_role_arn"`
+	// IRSA role for external-dns (Route 53 records).
+	ExternalDnsRoleArn string `json:"external_dns_role_arn,omitempty" yaml:"external_dns_role_arn"`
+	// IRSA role for the AWS Load Balancer Controller.
+	AlbControllerRoleArn string `json:"alb_controller_role_arn,omitempty" yaml:"alb_controller_role_arn"`
+	// ACM certificate for the ALB ingresses; must cover <customer>.events.<domain>.
+	CertificateArn string `json:"certificate_arn,omitempty" yaml:"certificate_arn"`
+	// Optional: Route 53 hosted zone that external-dns may write to.
+	Route53ZoneId string `json:"route53_zone_id,omitempty" yaml:"route53_zone_id"`
+	// Optional: VPC of the cluster, for the AWS Load Balancer Controller.
+	// When empty the controller discovers it from the instance metadata.
+	VpcId string `json:"vpc_id,omitempty" yaml:"vpc_id"`
 }
 
 type GithubApp struct {
@@ -329,6 +410,28 @@ type AzureDeploymentConfig struct {
 	// Identity.  It is read from the kind cluster after the TFWorkspace CR has
 	// been provisioned.  If empty, the main firestartr-mi ClientId is used.
 	ExternalDnsClientId string
+}
+
+// AWSDeploymentConfig holds the data used to render the AWS dedicated (EKS)
+// deployment templates (aws_values.tmpl and the AWS sys-service values).
+type AWSDeploymentConfig struct {
+	Customer           string
+	Org                string
+	OrgLowerCase       string
+	Domain             string
+	DeploymentPlatform string
+	Region             string
+	Bucket             string
+	Webhook            DeploymentWebhook
+	CloudProvider      CloudProvider
+	Controller         DeploymentController
+	// SSM parameter paths of the fs-<customer> app (controller, tf-planner).
+	ControllerGithubApp DeploymentGithubApp
+	// SSM parameter paths of the fs-<customer>-admin app (github provider).
+	ProviderGithubApp DeploymentGithubApp
+	// SSM parameter paths of the fs-<customer>-argocd app.
+	ArgocdGithubApp  DeploymentGithubApp
+	PrefappBotPatRef string
 }
 
 // InitialCrsData is the combined data struct passed to initial_crs.tmpl.

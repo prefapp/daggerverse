@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 PORT=-1  # Populated later by the script
-CREDENTIALS_FILE="./boot/CredentialsFile.yaml"
-BOOTSTRAP_FILE="./boot/BootstrapFile.yaml"
+CREDENTIALS_FILE="${CREDENTIALS_FILE:-./boot/CredentialsFile.yaml}"
+BOOTSTRAP_FILE="${BOOTSTRAP_FILE:-./boot/BootstrapFile.yaml}"
 VOLUME_ID="${VOLUME_ID:-}"
 CLUSTER_NAME="${CLUSTER_NAME:-}"
 CREATE_CLUSTER=false
@@ -318,10 +318,25 @@ execute_step "$ACTION" dagger \
     --cache-volume="${VOLUME_ID}"
 
 
+# yaml_has FILE KEY VALUE: true if FILE has a line "KEY: VALUE", at any indentation,
+# with VALUE unquoted, 'single-' or "double-quoted", and an optional trailing comment.
+yaml_has() {
+    grep -qE "^[[:space:]]*$2:[[:space:]]*($3|\"$3\"|'$3')[[:space:]]*(#.*)?\$" "$1"
+}
+
+
 # Apply sys-services on dedicated deployments only
-if grep -q '^deploymentMode: *dedicated' "${BOOTSTRAP_FILE}"; then
-    EXTERNAL_DNS_CLIENT_ID=$(prompt_external_dns_client_id)
-    ACTION=$(prompt_or_auto "Apply sys-services with values to the AKS cluster?" "Applying sys-services with values")
+if yaml_has "${BOOTSTRAP_FILE}" deploymentMode dedicated; then
+    SYS_SERVICES_ARGS=()
+    if yaml_has "${CREDENTIALS_FILE}" name aws; then
+        # AWS: external-dns uses the external_dns_role_arn IRSA role
+        TARGET_CLUSTER="EKS"
+    else
+        TARGET_CLUSTER="AKS"
+        EXTERNAL_DNS_CLIENT_ID=$(prompt_external_dns_client_id)
+        SYS_SERVICES_ARGS+=(--external-dns-client-id="${EXTERNAL_DNS_CLIENT_ID}")
+    fi
+    ACTION=$(prompt_or_auto "Apply sys-services with values to the ${TARGET_CLUSTER} cluster?" "Applying sys-services with values")
     execute_step "$ACTION" dagger \
         --bootstrap-file="${BOOTSTRAP_FILE}" \
         --credentials-secret="file:${CREDENTIALS_FILE}" \
@@ -329,7 +344,7 @@ if grep -q '^deploymentMode: *dedicated' "${BOOTSTRAP_FILE}"; then
         --docker-socket=/var/run/docker.sock \
         --kind-svc="tcp://localhost:${PORT}" \
         --kind-cluster-name="${CLUSTER_NAME}" \
-        --external-dns-client-id="${EXTERNAL_DNS_CLIENT_ID}"
+        "${SYS_SERVICES_ARGS[@]}"
 
     if [ "$ACTION" = "continue" ]; then
         wait_for_user
@@ -349,7 +364,7 @@ execute_step "$ACTION" dagger \
     --cache-volume="${VOLUME_ID}"
 
 
-if grep -q '^deploymentMode: *dedicated' "${BOOTSTRAP_FILE}"; then
+if yaml_has "${BOOTSTRAP_FILE}" deploymentMode dedicated; then
     ACTION=$(prompt_or_auto "Create sys-service Helm repositories PR in .firestartr?" "Creating sys-service Helm repositories PR")
     execute_step "$ACTION" dagger \
         --bootstrap-file="${BOOTSTRAP_FILE}" \

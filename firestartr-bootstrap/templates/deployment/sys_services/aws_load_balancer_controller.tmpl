@@ -1,0 +1,11 @@
+releaseName: aws-load-balancer-controller
+registry: https://aws.github.io/eks-charts
+version: 3.6.2
+chart: aws/aws-load-balancer-controller
+namespace: kube-system
+hooks: []
+extraPatches: []
+remoteArtifacts:
+  - filename: CustomResourceDefinitions.yaml
+    url: https://raw.githubusercontent.com/aws/eks-charts/768822a51d6d425f24261a67287a181d1b6cffe0/stable/aws-load-balancer-controller/crds/crds.yaml
+execs: []
