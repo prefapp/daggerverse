@@ -230,6 +230,8 @@ func (m *FirestartrBootstrap) ValidateIRSARoles(ctx context.Context, issuer stri
 
 	errs := []string{}
 	for _, role := range expectedIRSARoles(m.Creds.CloudProvider.Config) {
+		// GetRole takes the role name, which never includes the IAM path
+		// (role/<path>/<name>); the returned ARN, path included, is compared below.
 		roleName := role.Arn[strings.LastIndex(role.Arn, "/")+1:]
 		out, err := iamClient.GetRole(ctx, &iam.GetRoleInput{RoleName: aws.String(roleName)})
 		if err != nil {
