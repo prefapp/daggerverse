@@ -135,6 +135,7 @@ type Bootstrap struct {
 	PrefappBotPatSecretRef        string      // Autocalculated
 	FirestartrCliVersionSecretRef string      // Autocalculated
 	HasFreePlan                   bool        // Autocalculated
+	BillingEmail                  string      // Autocalculated
 }
 
 // isDedicatedDeployment returns true when the bootstrap is configured for a

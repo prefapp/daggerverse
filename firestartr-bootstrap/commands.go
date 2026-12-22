@@ -304,6 +304,18 @@ func (m *FirestartrBootstrap) CmdInitGithubAppsMachinery(
 		return nil, errorMessage
 	}
 
+	m.Bootstrap.BillingEmail, err = m.GetOrganizationBillingEmail(ctx, tokenSecret)
+	if err != nil {
+		errorMessage := PrepareAndPrintError(
+			ctx,
+			"CmdInitGithubAppsMachinery",
+			"An error occurred while getting the organization billing email",
+			err,
+		)
+
+		return nil, errorMessage
+	}
+
 	err = m.CheckIfOrgAllGroupExists(ctx, tokenSecret)
 	if err != nil {
 		errorMessage := PrepareAndPrintError(

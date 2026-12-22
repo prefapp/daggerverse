@@ -116,3 +116,18 @@ providers:
         - push
         - pull_request
       secretRef: ref:secretsclaim:firestartr-secrets:github-webhook-secret
+---
+kind: OrgSettingsClaim
+version: "1.0"
+name: github-org-settings
+annotations:
+  firestartr.dev/bootstrapped: "true"
+providers:
+  github:
+    name: github-org-settings
+    org: {{ $.Org }}
+    billing_email: {{ $.BillingEmail | quote }}
+    actions_variables:
+      - name: FIRESTARTR_CLI_VERSION
+        value: {{ $.Firestartr.CliVersion | quote }}
+        visibility: private

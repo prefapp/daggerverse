@@ -289,7 +289,6 @@ func (m *FirestartrBootstrap) SetOrgVariables(
 		}
 	}
 
-	m.SetOrgVariable(ctx, "FIRESTARTR_CLI_VERSION", m.Bootstrap.Firestartr.CliVersion, ghToken)
 	return nil
 }
 
@@ -544,6 +543,42 @@ func (m *FirestartrBootstrap) GetOrganizationPlanName(
 	}
 
 	return strings.Trim(planName, "\n"), nil
+}
+
+// parseBillingEmail validates the raw output of the billing_email query.
+func parseBillingEmail(raw string) (string, error) {
+	email := strings.TrimSpace(raw)
+	if email == "" || email == "null" {
+		return "", errors.New(
+			"the organization has no billing email, or it is not visible to the " +
+				"GitHub token (billing_email is only returned to organization owners)",
+		)
+	}
+
+	return email, nil
+}
+
+func (m *FirestartrBootstrap) GetOrganizationBillingEmail(
+	ctx context.Context,
+	ghToken *dagger.Secret,
+) (string, error) {
+	ctr, err := m.GhContainer(ctx, ghToken)
+	if err != nil {
+		return "", err
+	}
+
+	out, err := ctr.
+		WithEnvVariable("BUST_CACHE", time.Now().String()).
+		WithExec([]string{
+			"gh", "api", fmt.Sprintf("/orgs/%s", m.GhOrg), "--jq", ".billing_email",
+		}).
+		Stdout(ctx)
+	if err != nil {
+		errMsg := extractErrorMessage(err, "Failed to get organization billing email")
+		return "", errors.New(errMsg)
+	}
+
+	return parseBillingEmail(out)
 }
 
 func (m *FirestartrBootstrap) OrgHasFreePlan(
