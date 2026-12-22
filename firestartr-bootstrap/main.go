@@ -322,6 +322,11 @@ func (m *FirestartrBootstrap) ValidateBootstrap(
 		errorMsgs = append(errorMsgs, err.Error())
 	}
 
+	err = m.ValidateFirestartrVersions()
+	if err != nil {
+		errorMsgs = append(errorMsgs, err.Error())
+	}
+
 	err = m.ValidateCliExistence(ctx)
 	if err != nil {
 		errorMsgs = append(errorMsgs, err.Error())

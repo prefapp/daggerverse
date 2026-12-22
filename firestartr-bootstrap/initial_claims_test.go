@@ -14,9 +14,27 @@ func TestInitialClaimsOrgSettingsClaim(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	// Settings stricter than the module defaults must be rendered explicitly.
+	settings, err := parseOrgSettings(`{
+		"billing_email": "billing@example.com",
+		"default_repository_permission": "none",
+		"members_can_create_repositories": false,
+		"web_commit_signoff_required": true,
+		"secret_scanning_enabled_for_new_repositories": true,
+		"description": ""
+	}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settingsYAML, err := renderOrgSettingsYAML(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	rendered, err := renderTmpl(string(content), Bootstrap{
 		Org:                    "example-org",
-		BillingEmail:           "billing@example.com",
+		OrgSettingsYAML:        settingsYAML,
 		Firestartr:             Firestartr{CliVersion: "1.2.3"},
 		DefaultFirestartrGroup: "firestartr",
 		DefaultGroup:           "developers",
@@ -31,15 +49,7 @@ func TestInitialClaimsOrgSettingsClaim(t *testing.T) {
 		var claim struct {
 			Kind      string `yaml:"kind"`
 			Providers struct {
-				Github struct {
-					Org              string `yaml:"org"`
-					BillingEmail     string `yaml:"billing_email"`
-					ActionsVariables []struct {
-						Name       string `yaml:"name"`
-						Value      string `yaml:"value"`
-						Visibility string `yaml:"visibility"`
-					} `yaml:"actions_variables"`
-				} `yaml:"github"`
+				Github map[string]interface{} `yaml:"github"`
 			} `yaml:"providers"`
 		}
 		if err := decoder.Decode(&claim); err == io.EOF {
@@ -51,26 +61,114 @@ func TestInitialClaimsOrgSettingsClaim(t *testing.T) {
 			continue
 		}
 		gh := claim.Providers.Github
-		if gh.Org != "example-org" || gh.BillingEmail != "billing@example.com" {
-			t.Fatalf("unexpected org/billing_email: %+v", gh)
+		for key, want := range map[string]interface{}{
+			"org":                                          "example-org",
+			"billing_email":                                "billing@example.com",
+			"default_repository_permission":                "none",
+			"members_can_create_repositories":              false,
+			"web_commit_signoff_required":                  true,
+			"secret_scanning_enabled_for_new_repositories": true,
+		} {
+			if gh[key] != want {
+				t.Fatalf("%s = %v, want %v", key, gh[key], want)
+			}
 		}
-		if len(gh.ActionsVariables) != 1 ||
-			gh.ActionsVariables[0].Name != "FIRESTARTR_CLI_VERSION" ||
-			gh.ActionsVariables[0].Value != "1.2.3" {
-			t.Fatalf("unexpected actions_variables: %+v", gh.ActionsVariables)
+		if _, ok := gh["description"]; ok {
+			t.Fatal("empty description must be omitted")
+		}
+		vars, ok := gh["actions_variables"].([]interface{})
+		if !ok || len(vars) != 1 {
+			t.Fatalf("unexpected actions_variables: %v", gh["actions_variables"])
+		}
+		v := vars[0].(map[string]interface{})
+		if v["name"] != "FIRESTARTR_CLI_VERSION" || v["value"] != "1.2.3" {
+			t.Fatalf("unexpected variable: %v", v)
 		}
 		return
 	}
 }
 
-func TestParseBillingEmail(t *testing.T) {
-	for _, raw := range []string{"", "\n", "null\n", "  "} {
-		if _, err := parseBillingEmail(raw); err == nil {
+func TestParseOrgSettingsRequiresBillingEmail(t *testing.T) {
+	for _, raw := range []string{
+		`{}`,
+		`{"billing_email": null}`,
+		`{"billing_email": ""}`,
+		`{"billing_email": "  "}`,
+		`not json`,
+	} {
+		if _, err := parseOrgSettings(raw); err == nil {
 			t.Fatalf("expected error for %q", raw)
 		}
 	}
-	got, err := parseBillingEmail("billing@example.com\n")
-	if err != nil || got != "billing@example.com" {
+}
+
+func TestRenderOrgSettingsYAMLOnlyEmitsClaimKeys(t *testing.T) {
+	settings, err := parseOrgSettings(`{
+		"billing_email": "billing@example.com",
+		"login": "example-org",
+		"name": "Example Org",
+		"plan": {"name": "team"},
+		"has_repository_projects": false
+	}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := renderOrgSettingsYAML(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]interface{}
+	if err := yaml.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 ||
+		got["billing_email"] != "billing@example.com" ||
+		got["has_repository_projects"] != false {
+		t.Fatalf("unexpected settings: %v", got)
+	}
+}
+
+func TestVersionAtLeast(t *testing.T) {
+	for _, tc := range []struct {
+		version string
+		want    bool
+	}{
+		{"v2.11.0", true}, {"2.11.0", true}, {"v2.11.1", true},
+		{"v3.0.0", true}, {"3.3.2", true}, {"v2.10.9", false},
+		{"v1.56.1", false}, {"2.11.0-rc1", true},
+	} {
+		got, err := versionAtLeast(tc.version, minOrgVariablesVersion)
+		if err != nil || got != tc.want {
+			t.Fatalf("versionAtLeast(%q) = %v, %v; want %v", tc.version, got, err, tc.want)
+		}
+	}
+	for _, bad := range []string{"", "latest", "1.2", "a.b.c", "v1.2.x"} {
+		if _, err := versionAtLeast(bad, minOrgVariablesVersion); err == nil {
+			t.Fatalf("expected error for %q", bad)
+		}
+	}
+}
+
+func TestValidateFirestartrVersions(t *testing.T) {
+	newBootstrap := func(operator, cli string) *FirestartrBootstrap {
+		return &FirestartrBootstrap{Bootstrap: &Bootstrap{
+			Firestartr: Firestartr{OperatorVersion: operator, CliVersion: cli},
+		}}
+	}
+	if err := newBootstrap("v2.11.0", "2.11.0").ValidateFirestartrVersions(); err != nil {
+		t.Fatal(err)
+	}
+	if err := newBootstrap("v2.10.0", "2.11.0").ValidateFirestartrVersions(); err == nil {
+		t.Fatal("old operator must be rejected")
+	}
+	if err := newBootstrap("v2.11.0", "2.10.0").ValidateFirestartrVersions(); err == nil {
+		t.Fatal("old CLI must be rejected")
+	}
+}
+
+func TestGetSingularByKindOrgVariableSection(t *testing.T) {
+	got, err := getSingularByKind("FirestartrGithubOrganizationVariableSection")
+	if err != nil || got != "githuborganizationvariablesection" {
 		t.Fatalf("got %q, %v", got, err)
 	}
 }

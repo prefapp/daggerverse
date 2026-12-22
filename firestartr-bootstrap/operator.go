@@ -78,6 +78,12 @@ func (m *FirestartrBootstrap) RunOperator(
 	if m.CreateWebhook {
 		crList = append(crList, "FirestartrGithubOrgWebhook.*")
 	}
+	if !m.Bootstrap.HasFreePlan {
+		// Organization variables (FIRESTARTR_CLI_VERSION) are not available
+		// in free plans. The settings CR is intentionally not applied here;
+		// it is reconciled later from the state-github repository.
+		crList = append(crList, "FirestartrGithubOrganizationVariableSection.*")
+	}
 
 	kindContainer, err = m.ApplyFirestartrCrs(
 		ctx,
@@ -364,14 +370,15 @@ func GetKind(
 func getSingularByKind(kind string) (string, error) {
 
 	mapSingular := map[string]string{
-		"ExternalSecret":                           "",
-		"FirestartrGithubRepository":               "githubrepository",
-		"FirestartrGithubGroup":                    "githubgroup",
-		"FirestartrTerraformWorkspace":             "terraformworkspace",
-		"FirestartrGithubMembership":               "githubmembership",
-		"FirestartrGithubRepositoryFeature":        "githubrepositoryfeature",
-		"FirestartrGithubOrgWebhook":               "githuborgwebhook",
-		"FirestartrGithubRepositorySecretsSection": "githubrepositorysecretssections",
+		"ExternalSecret":                              "",
+		"FirestartrGithubRepository":                  "githubrepository",
+		"FirestartrGithubGroup":                       "githubgroup",
+		"FirestartrTerraformWorkspace":                "terraformworkspace",
+		"FirestartrGithubMembership":                  "githubmembership",
+		"FirestartrGithubRepositoryFeature":           "githubrepositoryfeature",
+		"FirestartrGithubOrgWebhook":                  "githuborgwebhook",
+		"FirestartrGithubOrganizationVariableSection": "githuborganizationvariablesection",
+		"FirestartrGithubRepositorySecretsSection":    "githubrepositorysecretssections",
 	}
 
 	if singular, ok := mapSingular[kind]; ok {

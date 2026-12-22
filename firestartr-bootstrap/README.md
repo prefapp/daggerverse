@@ -76,8 +76,8 @@ defaultFirestartrGroup: firestartr # default group for firestartr users and rela
 
 firestartr:
   # Check latest available release at github.com/firestartr-pro/firestartr
-  operator: <operator_version> # Ex. v1.56.1
-  cli: <cli_version> # Ex. v1.56.1
+  operator: <operator_version> # Ex. v2.11.0 (minimum)
+  cli: <cli_version> # Ex. 2.11.0 (minimum)
 
 pushFiles:
   claims:
@@ -212,13 +212,14 @@ All the parameters must be filled. When copy pasting this file, `<placeholders>`
 - `defaultBranchStrategy`: default branch strategy for the organization repositories. These are defined in the `branch_strategies.yaml` and `expander_branch_strategies.yaml` files. Currently, the bootstrap creates only a definition for `gitflow`, though more can be added after bootstrapping if needed. Allowed values: `none`, `gitflow` or `custom`.
 - `defaultFirestartrGroup`: name of the group that will be used by Firestartr by default. It can be an already existing group, which will be imported and used in the bootstrapping process, or a new group that will be created by it.
 - `defaultGroup`: slug of the group that will be used by Firestartr by default. It can be an already existing group, which will be imported and used as the owner of the system and domain created by the bootstrap process.
-- `firestartr.operator`: Firestartr version to be used by the operator. Must be the name of an image tag, without the flavor (i.e., `v1.53.0` instead of `v1.53.0_full-aws` or `v1.53.0_slim`). You can check the latest available image version [here](https://github.com/firestartr-pro/firestartr/pkgs/container/gitops-k8s).
-- `firestartr.cli`: Firestartr CLI version to be used in the importation process. You can check the latest available CLI version [here](https://github.com/firestartr-pro/firestartr/blob/main/.release-please-manifest.json#L2). This same version is also set as the `FIRESTARTR_CLI_VERSION` organization Actions variable, through the `OrgSettingsClaim` (`github-org-settings`) created by the bootstrap, and pushed to the parameter store (`/firestartr/<customer-name>/firestartr-cli-version`). To change it later, edit the `actions_variables` entry of that claim.
-
-The `OrgSettingsClaim` also needs the organization's `billing_email`, which the bootstrap reads from the GitHub API (`/orgs/<org>`). That field is only returned to organization owners: if it cannot be obtained, the bootstrap fails with an error during the GitHub Apps machinery step.
+- `firestartr.operator`: Firestartr version to be used by the operator. Must be the name of an image tag, without the flavor (i.e., `v2.11.0` instead of `v2.11.0_full-aws` or `v2.11.0_slim`). You can check the latest available image version [here](https://github.com/firestartr-pro/firestartr/pkgs/container/gitops-k8s).
+- `firestartr.cli`: Firestartr CLI version to be used in the importation process. You can check the latest available CLI version [here](https://github.com/firestartr-pro/firestartr/blob/main/.release-please-manifest.json#L2). This same version is also set as the `FIRESTARTR_CLI_VERSION` organization Actions variable, through the `OrgSettingsClaim` (`github-org-settings`) created by the bootstrap, and pushed to the parameter store (`/firestartr/<customer-name>/firestartr-cli-version`). To change it later, edit the `actions_variables` entry of that claim. The variable is created during the bootstrap by applying the claim's `FirestartrGithubOrganizationVariableSection` CR, except in organizations with a free plan, which don't get organization variables.
 - `pushFiles`: whether or not to push the files create to their respective repositories once the bootstrap process finishes. Each section has two parameters: `push`, which if `true` will push those files to `repo`, whose value should be the name of the repository where those files will be pushed to.
 - `components`: list of repositories to create during the bootstrap process. The values of each component will be explained in section 2.3. For a default bootstrap installation, it's recommended to leave them as is and update only the `<feature-version>` placeholders. This section should only be updated on special cases (e.g., the client already has a `claims` repository created). **For dedicated deployments, `state-sys-services` and `state-argocd` are auto-injected and do not need to be listed here.**
 
+**Minimum versions:** because of this, both `firestartr.operator` and `firestartr.cli` must be `2.11.0` or later (the first releases supporting organization variables). Validation fails with an error otherwise.
+
+**Organization settings:** the `OrgSettingsClaim` also configures the organization's settings. To avoid the Terraform module defaults (e.g. `default_repository_permission: read`, `members_can_create_repositories: true`) relaxing policies the organization already enforces, the bootstrap reads the organization's current settings from the GitHub API (`/orgs/<org>`) and writes every supported one explicitly in the claim. This includes `billing_email`, which is required by the claim: it is only returned to organization owners, so if it cannot be obtained the bootstrap fails with an error during the GitHub Apps machinery step. Limitations: the organization display name can't be set through the claim, and any `*_enabled_for_new_repositories` flag that GitHub doesn't return can't be preserved (the module default applies).
 
 #### 2.3 Components
 

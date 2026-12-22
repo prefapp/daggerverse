@@ -126,7 +126,7 @@ providers:
   github:
     name: github-org-settings
     org: {{ $.Org }}
-    billing_email: {{ $.BillingEmail | quote }}
+    {{- $.OrgSettingsYAML | trimSuffix "\n" | nindent 4 }}
     actions_variables:
       - name: FIRESTARTR_CLI_VERSION
         value: {{ $.Firestartr.CliVersion | quote }}

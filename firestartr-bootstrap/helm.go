@@ -27,6 +27,10 @@ func (m *FirestartrBootstrap) BuildHelmValues(
 		operatorKindList = append(operatorKindList, "githuborgwebhooks")
 	}
 
+	if !m.Bootstrap.HasFreePlan {
+		operatorKindList = append(operatorKindList, "githuborganizationvariablesections")
+	}
+
 	helmValues := &HelmValues{
 		Labels: Labels{},
 		Deploy: Deploy{
