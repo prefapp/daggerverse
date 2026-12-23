@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -59,14 +60,15 @@ func TestDedicatedFirestartrReleaseNameMatchesInitialApply(t *testing.T) {
 }
 
 func TestDedicatedArgoCDHierarchy(t *testing.T) {
-	files, err := renderDedicatedArgoCDHierarchy("example-org")
+	files, err := renderDedicatedArgoCDHierarchy("example-org", DeploymentPlatformAKS, azureDedicatedSysServices())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 18 {
-		t.Fatalf("expected two root Applications and eight ApplicationSet/AppProject pairs, got %d", len(files))
+	if len(files) != 20 {
+		t.Fatalf("expected two root Applications and nine ApplicationSet/AppProject pairs, got %d", len(files))
 	}
 	namespaces := map[string]string{
+		"external-secrets":           "external-secrets",
 		"firestartr":                 "firestartr",
 		"nginx":                      "ingress-nginx",
 		"cert-manager":               "cert-manager",
@@ -184,9 +186,12 @@ func TestArgoConfigurationSecretsHTTPRepository(t *testing.T) {
 	for field, want := range map[string]string{
 		"releaseName": "argocd-configuration-secrets",
 		"registry":    "https://prefapp.github.io/charts/argo-configuration-secrets",
-		"version":     "1.0.1",
-		"chart":       "argo-configuration-secrets/argocd-configuration-secrets",
-		"namespace":   "argocd",
+		// Must match the version cmd-apply-sys-services installs. 1.1.0 is the
+		// first version that reads githubAppId/githubAppInstallationId from a
+		// {remoteRef} map, which the AWS and Azure values use.
+		"version":   chartVersionArgoConfigSecrets,
+		"chart":     "argo-configuration-secrets/argocd-configuration-secrets",
+		"namespace": "argocd",
 	} {
 		if release[field] != want {
 			t.Errorf("%s = %q, want %q", field, release[field], want)
@@ -206,8 +211,17 @@ func TestArgoConfigurationSecretsHTTPRepository(t *testing.T) {
 }
 
 func TestSysServiceHTTPRepositoryMappings(t *testing.T) {
+	// Descriptors of both providers live in sys_services/; each alias must be
+	// allowed by one of the provider maps.
 	required := make(map[string]string)
+	allTemplates := map[string]string{}
 	for name, file := range sysServiceHelmRepositoryTemplates {
+		allTemplates[name] = file
+	}
+	for name, file := range awsSysServiceHelmRepositoryTemplates {
+		allTemplates[name] = file
+	}
+	for name, file := range allTemplates {
 		content, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
@@ -291,10 +305,10 @@ func TestMissingSysServiceHelmRepositories(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(missing) != 2 {
-		t.Fatalf("expected only nginx and cert-manager to be missing, got %v", missing)
+	if len(missing) != 3 {
+		t.Fatalf("expected only external-secrets, nginx and cert-manager to be missing, got %v", missing)
 	}
-	for _, name := range []string{"ingress-nginx", "cert-manager"} {
+	for _, name := range []string{"external-secrets", "ingress-nginx", "cert-manager"} {
 		file := "helm_repositories/" + name + ".yaml"
 		var repository helmRepository
 		if err := yaml.Unmarshal([]byte(missing[file]), &repository); err != nil {
@@ -397,5 +411,54 @@ func assertExternalDnsSubject(t *testing.T, rawValues string) {
 	if values.FederatedCredentials[0].Subject != "system:serviceaccount:external-dns:external-dns" {
 		t.Fatalf("external-dns federated credential subject = %q, want %q",
 			values.FederatedCredentials[0].Subject, "system:serviceaccount:external-dns:external-dns")
+	}
+}
+
+func TestAzureDedicatedSysServiceFiles(t *testing.T) {
+	data := AzureDeploymentConfig{
+		Customer:            "azprefapp",
+		Org:                 "example-org",
+		OrgLowerCase:        "example-org",
+		Domain:              "azure-pre.firestartr.dev",
+		DeploymentPlatform:  DeploymentPlatformAKS,
+		ExternalDnsClientId: "external-dns-client-id",
+		CloudProvider: CloudProvider{Name: "azure", Config: ConfigProvider{
+			TenantId: "tenant", SubscriptionId: "subscription", ClientId: "firestartr-mi",
+			ResourceGroupName: "rg-firestartr", KeyVaultName: "firestartr-kv",
+		}},
+	}
+	read := func(path string) (string, error) {
+		content, err := os.ReadFile(path)
+		return string(content), err
+	}
+	files, err := renderDedicatedSysServiceFiles(read, data, DeploymentPlatformAKS, azureDedicatedSysServices())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{}
+	for _, dir := range []string{"external-secrets", "firestartr", "nginx", "cert-manager", "external-dns", "argocd", "argo-configuration-secrets", "argo-events", "argo-workflows"} {
+		want = append(want, "kubernetes-sys-services/firestartr-aks/"+dir+".yaml", "kubernetes-sys-services/firestartr-aks/"+dir+"/values.yaml")
+	}
+	if len(files) != len(want) {
+		t.Fatalf("got %d files, want %d", len(files), len(want))
+	}
+	for _, file := range want {
+		if _, ok := files[file]; !ok {
+			t.Errorf("missing %s", file)
+		}
+	}
+	assertDedicatedWebhookRepos(t, files["kubernetes-sys-services/firestartr-aks/firestartr/values.yaml"])
+	if !strings.Contains(files["kubernetes-sys-services/firestartr-aks/external-dns/values.yaml"], `azure.workload.identity/client-id: "external-dns-client-id"`) {
+		t.Error("external-dns values must use the external-dns Managed Identity")
+	}
+
+	values, err := renderDedicatedSysServiceValues(read, data, azureDedicatedSysServices())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, match := range regexp.MustCompile(`/sys-values/([a-z-]+\.yaml)`).FindAllStringSubmatch(sysServicesApplyScript(), -1) {
+		if _, ok := values[match[1]]; !ok {
+			t.Errorf("Azure script reads /sys-values/%s, which is not rendered", match[1])
+		}
 	}
 }

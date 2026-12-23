@@ -1,0 +1,18 @@
+provider: aws
+env:
+  - name: AWS_DEFAULT_REGION
+    value: "{{ .Region }}"
+serviceAccount:
+  annotations:
+    eks.amazonaws.com/role-arn: "{{ .CloudProvider.Config.ExternalDnsRoleArn }}"
+txtOwnerId: "{{ .DeploymentPlatform }}"
+sources:
+  - ingress
+  - service
+domainFilters:
+  - "{{ .Domain }}"
+extraArgs:
+  - --aws-zone-type=public
+{{- if .CloudProvider.Config.Route53ZoneId }}
+  - --zone-id-filter={{ .CloudProvider.Config.Route53ZoneId }}
+{{- end }}

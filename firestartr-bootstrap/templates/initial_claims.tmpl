@@ -56,7 +56,7 @@ providers:
     name: firestartr-secrets
     secretStore:
       kind: SecretStore
-      {{- if eq $.DeploymentMode "dedicated" }}
+      {{- if and (eq $.DeploymentMode "dedicated") (ne $.CloudProviderName "aws") }}
       name: firestartr-kv
       {{- else }}
       name: aws  # Rewritten to the final store before uploading.
@@ -70,7 +70,7 @@ providers:
         remoteRef: "{{ $.PrefappBotPatSecretRef }}"
       - secretName: "firestartr-cli-version"
         remoteRef: "{{ $.FirestartrCliVersionSecretRef }}"
-      {{- if eq $.DeploymentMode "dedicated" }}
+      {{- if and (eq $.DeploymentMode "dedicated") (ne $.CloudProviderName "aws") }}
       - secretName: "fs-state-pem"
         remoteRef: "fs-state-pem"
       - secretName: "fs-checks-pem"
@@ -85,17 +85,17 @@ providers:
         remoteRef: "fs-import-app-id"
       {{- else }}
       - secretName: "fs-state-pem"
-        remoteRef: "/firestartr/{{ $.Customer }}/fs-{{ $.Customer }}-state/pem"
+        remoteRef: "{{ $.SSMPrefix }}/fs-{{ $.Customer }}-state/pem"
       - secretName: "fs-checks-pem"
-        remoteRef: "/firestartr/{{ $.Customer }}/fs-{{ $.Customer }}-checks/pem"
+        remoteRef: "{{ $.SSMPrefix }}/fs-{{ $.Customer }}-checks/pem"
       - secretName: "fs-import-pem"
-        remoteRef: "/firestartr/{{ $.Customer }}/fs-{{ $.Customer }}-import/pem"
+        remoteRef: "{{ $.SSMPrefix }}/fs-{{ $.Customer }}-import/pem"
       - secretName: "fs-state-appid"
-        remoteRef: "/firestartr/{{ $.Customer }}/fs-{{ $.Customer }}-state/app-id"
+        remoteRef: "{{ $.SSMPrefix }}/fs-{{ $.Customer }}-state/app-id"
       - secretName: "fs-checks-appid"
-        remoteRef: "/firestartr/{{ $.Customer }}/fs-{{ $.Customer }}-checks/app-id"
+        remoteRef: "{{ $.SSMPrefix }}/fs-{{ $.Customer }}-checks/app-id"
       - secretName: "fs-import-appid"
-        remoteRef: "/firestartr/{{ $.Customer }}/fs-{{ $.Customer }}-import/app-id"
+        remoteRef: "{{ $.SSMPrefix }}/fs-{{ $.Customer }}-import/app-id"
       {{- end }}
 ---
 kind: OrgWebhookClaim

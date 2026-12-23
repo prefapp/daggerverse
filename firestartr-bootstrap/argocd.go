@@ -9,7 +9,45 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func renderDedicatedArgoCDHierarchy(org string) (map[string]string, error) {
+// rootApplicationNames are the root Argo CD Applications of a dedicated
+// deployment. They create every other Application and ApplicationSet.
+var rootApplicationNames = []string{"apps", "sys-services"}
+
+// rootApplicationsDir is where the sys-services apply containers mount the root Applications.
+const rootApplicationsDir = "/root-apps"
+
+// applyRootApplicationsCommand applies the root Applications once Argo CD is
+// installed. Before the state-argocd PR is merged they report that their path
+// does not exist; Argo CD syncs them as soon as it is.
+var applyRootApplicationsCommand = []string{
+	"kubectl", "apply", "--server-side", "--force-conflicts",
+	"--field-manager=firestartr-bootstrap", "-f", rootApplicationsDir,
+}
+
+// rootApplications renders the root Applications exactly as they are pushed to
+// state-argocd, so that the files applied to the cluster and the ones in Git match.
+func (m *FirestartrBootstrap) rootApplications() (map[string]string, error) {
+	hierarchy, err := renderDedicatedArgoCDHierarchy(m.Bootstrap.Org, m.Bootstrap.deploymentPlatform(), m.dedicatedSysServices())
+	if err != nil {
+		return nil, err
+	}
+	return rootApplicationFiles(hierarchy)
+}
+
+func rootApplicationFiles(hierarchy map[string]string) (map[string]string, error) {
+	files := map[string]string{}
+	for _, name := range rootApplicationNames {
+		file := fmt.Sprintf("Application.%s.yaml", name)
+		content, ok := hierarchy[file]
+		if !ok {
+			return nil, fmt.Errorf("root application %s was not rendered", file)
+		}
+		files[file] = content
+	}
+	return files, nil
+}
+
+func renderDedicatedArgoCDHierarchy(org string, platform string, services []dedicatedSysService) (map[string]string, error) {
 	files := make(map[string]string)
 	writeManifest := func(file string, manifest interface{}) error {
 		content, err := yaml.Marshal(manifest)
@@ -26,7 +64,7 @@ func renderDedicatedArgoCDHierarchy(org string) (map[string]string, error) {
 		"automated":   map[string]interface{}{"prune": true},
 		"syncOptions": []string{"PruneLast=true", "CreateNamespace=true", "ServerSideApply=true"},
 	}
-	for _, name := range []string{"apps", "sys-services"} {
+	for _, name := range rootApplicationNames {
 		manifest := map[string]interface{}{
 			"apiVersion": "argoproj.io/v1alpha1",
 			"kind":       "Application",
@@ -45,22 +83,8 @@ func renderDedicatedArgoCDHierarchy(org string) (map[string]string, error) {
 			return nil, err
 		}
 	}
-	services := []struct {
-		Directory string
-		Name      string
-		Namespace string
-	}{
-		{"firestartr", "firestartr", "firestartr"},
-		{"nginx", "ingress-nginx", "ingress-nginx"},
-		{"cert-manager", "cert-manager", "cert-manager"},
-		{"external-dns", "external-dns", "external-dns"},
-		{"argocd", "argocd", "argocd"},
-		{"argo-configuration-secrets", "argocd-configuration-secrets", "argocd"},
-		{"argo-events", "argo-events", "argo-events"},
-		{"argo-workflows", "argo-workflows", "argo-workflows"},
-	}
 	for _, service := range services {
-		sourcePath := fmt.Sprintf("kubernetes-sys-services/%s/%s", DeploymentPlatformAKS, service.Directory)
+		sourcePath := fmt.Sprintf("kubernetes-sys-services/%s/%s", platform, service.Directory)
 		metadata := map[string]interface{}{"name": service.Name, "namespace": "argocd"}
 		project := AppProject{
 			APIVersion: "argoproj.io/v1alpha1",
@@ -78,18 +102,8 @@ func renderDedicatedArgoCDHierarchy(org string) (map[string]string, error) {
 				},
 			},
 		}
-		if service.Name == "ingress-nginx" || service.Name == "cert-manager" || service.Name == "argocd" {
-			project.Spec.ClusterResourceWhitelist = append(project.Spec.ClusterResourceWhitelist,
-				map[string]string{"group": "admissionregistration.k8s.io", "kind": "ValidatingWebhookConfiguration"},
-				map[string]string{"group": "admissionregistration.k8s.io", "kind": "MutatingWebhookConfiguration"},
-			)
-		}
-		if service.Name == "ingress-nginx" {
-			// The ingress-nginx chart creates a cluster-scoped IngressClass by
-			// default; without this the AppProject rejects it during sync.
-			project.Spec.ClusterResourceWhitelist = append(project.Spec.ClusterResourceWhitelist,
-				map[string]string{"group": "networking.k8s.io", "kind": "IngressClass"},
-			)
+		for _, resource := range service.ExtraClusterResources {
+			project.Spec.ClusterResourceWhitelist = append(project.Spec.ClusterResourceWhitelist, resource)
 		}
 		if err := writeManifest(fmt.Sprintf("sys-services/%s/AppProject.%s.yaml", service.Directory, service.Name), project); err != nil {
 			return nil, err
@@ -104,7 +118,7 @@ func renderDedicatedArgoCDHierarchy(org string) (map[string]string, error) {
 					"directories": []interface{}{map[string]string{"path": sourcePath}},
 				}}},
 				"template": map[string]interface{}{
-					"metadata": map[string]string{"name": DeploymentPlatformAKS + "-" + service.Name},
+					"metadata": map[string]string{"name": platform + "-" + service.Name},
 					"spec": map[string]interface{}{
 						"project":     service.Name,
 						"source":      map[string]string{"repoURL": servicesRepo, "path": sourcePath, "targetRevision": "deployment"},
@@ -208,12 +222,7 @@ func (m *FirestartrBootstrap) RenderArgoCDApplications(
 
 	argoCDData := ArgoCDConfig{
 
-		Name: fmt.Sprintf(
-			"app-firestartr-firestartr-%s-%s-%s-state-github",
-			m.Bootstrap.Env,
-			m.Bootstrap.Customer,
-			m.Bootstrap.Org,
-		),
+		Name: stateApplicationName(m.Bootstrap, "state-github"),
 
 		App: "state-github",
 
@@ -227,11 +236,7 @@ func (m *FirestartrBootstrap) RenderArgoCDApplications(
 
 	argoCDDataInfra := ArgoCDConfig{
 
-		Name: fmt.Sprintf("app-firestartr-firestartr-%s-%s-%s-state-infra",
-			m.Bootstrap.Env,
-			m.Bootstrap.Customer,
-			m.Bootstrap.Org,
-		),
+		Name: stateApplicationName(m.Bootstrap, "state-infra"),
 
 		App: "state-infra",
 
@@ -244,11 +249,7 @@ func (m *FirestartrBootstrap) RenderArgoCDApplications(
 
 	argoCDDataSecrets := ArgoCDConfig{
 
-		Name: fmt.Sprintf("app-firestartr-firestartr-%s-%s-%s-state-secrets",
-			m.Bootstrap.Env,
-			m.Bootstrap.Customer,
-			m.Bootstrap.Org,
-		),
+		Name: stateApplicationName(m.Bootstrap, "state-secrets"),
 
 		App: "state-secrets",
 
@@ -309,7 +310,7 @@ func (m *FirestartrBootstrap) RenderArgoCDApplications(
 		WithNewFile(pathAppStateInfra, applicationStateInfra).
 		WithNewFile(pathAppStateSecrets, applicationStateSecrets)
 	if m.isDedicatedDeployment() {
-		hierarchy, err := renderDedicatedArgoCDHierarchy(m.Bootstrap.Org)
+		hierarchy, err := renderDedicatedArgoCDHierarchy(m.Bootstrap.Org, m.Bootstrap.deploymentPlatform(), m.dedicatedSysServices())
 		if err != nil {
 			return nil, err
 		}
@@ -390,4 +391,16 @@ func addProjectDestination(
 		WithNewFile(fileName, modifiedYAMLString)
 
 	return outputDirectory, nil
+}
+
+// stateApplicationName returns the Argo CD Application name of a Firestartr
+// state repository. Argo CD copies the Application name into a label of every
+// resource it manages, and label values are limited to 63 characters. A
+// dedicated cluster belongs to a single customer, so the name does not repeat
+// the (empty) environment, the customer and the org.
+func stateApplicationName(b *Bootstrap, app string) string {
+	if b.isDedicatedDeployment() {
+		return "firestartr-" + app
+	}
+	return fmt.Sprintf("app-firestartr-firestartr-%s-%s-%s-%s", b.Env, b.Customer, b.Org, app)
 }
