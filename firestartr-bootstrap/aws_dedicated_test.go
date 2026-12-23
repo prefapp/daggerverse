@@ -637,6 +637,7 @@ func TestSysServicesScriptsMatchDescriptors(t *testing.T) {
 	knownMismatches := map[string]string{"azure/firestartr": "3.5.0"}
 
 	command := regexp.MustCompile(`helm template (\S+) \S+/(\S+) -n (\S+) --version (\S+)`)
+	download := regexp.MustCompile(`curl -fsSL (\S+)`)
 	for provider, tc := range map[string]struct {
 		script   string
 		services []dedicatedSysService
@@ -646,21 +647,32 @@ func TestSysServicesScriptsMatchDescriptors(t *testing.T) {
 	} {
 		type release struct{ chart, namespace, version string }
 		pushed := map[string]release{}
+		firestartrArtifacts := map[string]bool{}
 		for _, service := range tc.services {
 			content, err := os.ReadFile(service.Descriptor)
 			if err != nil {
 				t.Fatal(err)
 			}
 			var descriptor struct {
-				ReleaseName string `yaml:"releaseName"`
-				Chart       string `yaml:"chart"`
-				Version     string `yaml:"version"`
+				ReleaseName     string `yaml:"releaseName"`
+				Chart           string `yaml:"chart"`
+				Version         string `yaml:"version"`
+				RemoteArtifacts []struct {
+					URL string `yaml:"url"`
+				} `yaml:"remoteArtifacts"`
 			}
 			if err := yaml.Unmarshal(content, &descriptor); err != nil {
 				t.Fatal(err)
 			}
 			_, chart, _ := strings.Cut(descriptor.Chart, "/")
 			pushed[descriptor.ReleaseName] = release{chart, service.Namespace, descriptor.Version}
+			for _, artifact := range descriptor.RemoteArtifacts {
+				if service.Directory == "firestartr" {
+					firestartrArtifacts[artifact.URL] = true
+				} else if artifact.URL == firestartrCrdsURL {
+					t.Errorf("%s: the Firestartr CRDs must only belong to the firestartr release, not to %s", provider, service.Directory)
+				}
+			}
 		}
 
 		installed := command.FindAllStringSubmatch(tc.script, -1)
@@ -679,6 +691,11 @@ func TestSysServicesScriptsMatchDescriptors(t *testing.T) {
 			}
 			if got != want {
 				t.Errorf("%s: %s is installed as %+v, but pushed as %+v", provider, match[1], got, want)
+			}
+		}
+		for _, match := range download.FindAllStringSubmatch(tc.script, -1) {
+			if !firestartrArtifacts[match[1]] {
+				t.Errorf("%s: %s is applied but is not a remote artifact of the firestartr release", provider, match[1])
 			}
 		}
 	}
