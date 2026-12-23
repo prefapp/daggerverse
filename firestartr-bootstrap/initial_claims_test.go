@@ -164,6 +164,14 @@ func TestValidateFirestartrVersions(t *testing.T) {
 	if err := newBootstrap("v2.11.0", "2.10.0").ValidateFirestartrVersions(); err == nil {
 		t.Fatal("old CLI must be rejected")
 	}
+	// Both problems are reported, in a fixed order.
+	err := newBootstrap("v2.10.0", "2.10.0").ValidateFirestartrVersions()
+	if err == nil ||
+		!strings.Contains(err.Error(), "firestartr.operator") ||
+		!strings.Contains(err.Error(), "firestartr.cli") ||
+		strings.Index(err.Error(), "firestartr.operator") > strings.Index(err.Error(), "firestartr.cli") {
+		t.Fatalf("expected both fields reported, operator first; got: %v", err)
+	}
 }
 
 func TestGetSingularByKindOrgVariableSection(t *testing.T) {

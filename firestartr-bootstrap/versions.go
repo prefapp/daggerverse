@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -61,21 +62,26 @@ func (m *FirestartrBootstrap) ValidateFirestartrVersions() error {
 		minOrgVariablesVersion[0], minOrgVariablesVersion[1], minOrgVariablesVersion[2],
 	)
 
-	for field, version := range map[string]string{
-		"firestartr.operator": m.Bootstrap.Firestartr.OperatorVersion,
-		"firestartr.cli":      m.Bootstrap.Firestartr.CliVersion,
+	var problems []string
+
+	for _, entry := range []struct{ field, version string }{
+		{"firestartr.operator", m.Bootstrap.Firestartr.OperatorVersion},
+		{"firestartr.cli", m.Bootstrap.Firestartr.CliVersion},
 	} {
-		ok, err := versionAtLeast(version, minOrgVariablesVersion)
+		ok, err := versionAtLeast(entry.version, minOrgVariablesVersion)
 		if err != nil {
-			return fmt.Errorf("invalid %s: %w", field, err)
-		}
-		if !ok {
-			return fmt.Errorf(
+			problems = append(problems, fmt.Sprintf("invalid %s: %v", entry.field, err))
+		} else if !ok {
+			problems = append(problems, fmt.Sprintf(
 				"%s %s is too old: the bootstrap creates the FIRESTARTR_CLI_VERSION "+
 					"organization variable through an OrgSettingsClaim, which requires %s or later",
-				field, version, minimum,
-			)
+				entry.field, entry.version, minimum,
+			))
 		}
+	}
+
+	if len(problems) > 0 {
+		return errors.New(strings.Join(problems, "; "))
 	}
 
 	return nil
