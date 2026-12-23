@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"os"
 	"strings"
@@ -9,21 +10,61 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// orgPayload builds the payload of GET /orgs/<org> for an organization whose
+// settings all equal the Terraform module defaults, with the given overrides
+// (a nil override removes the setting).
+func orgPayload(t *testing.T, overrides map[string]interface{}) string {
+	t.Helper()
+	payload := map[string]interface{}{"billing_email": "billing@example.com"}
+	for key, def := range orgSettingDefaults {
+		payload[key] = def
+	}
+	for key, v := range overrides {
+		if v == nil {
+			delete(payload, key)
+		} else {
+			payload[key] = v
+		}
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return string(raw)
+}
+
+func renderedOrgSettings(t *testing.T, overrides map[string]interface{}) map[string]interface{} {
+	t.Helper()
+	settings, err := parseOrgSettings(orgPayload(t, overrides))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := renderOrgSettingsYAML(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]interface{}
+	if err := yaml.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatal(err)
+	}
+
+	return got
+}
+
 func TestInitialClaimsOrgSettingsClaim(t *testing.T) {
 	content, err := os.ReadFile("templates/initial_claims.tmpl")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// Settings stricter than the module defaults must be rendered explicitly.
-	settings, err := parseOrgSettings(`{
-		"billing_email": "billing@example.com",
-		"default_repository_permission": "none",
-		"members_can_create_repositories": false,
-		"web_commit_signoff_required": true,
+	settings, err := parseOrgSettings(orgPayload(t, map[string]interface{}{
+		"default_repository_permission":                "none",
+		"members_can_create_repositories":              false,
+		"web_commit_signoff_required":                  true,
 		"secret_scanning_enabled_for_new_repositories": true,
-		"description": ""
-	}`)
+		"description": "",
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,8 +114,8 @@ func TestInitialClaimsOrgSettingsClaim(t *testing.T) {
 				t.Fatalf("%s = %v, want %v", key, gh[key], want)
 			}
 		}
-		if _, ok := gh["description"]; ok {
-			t.Fatal("empty description must be omitted")
+		if _, ok := gh["has_organization_projects"]; ok {
+			t.Fatal("a setting equal to the module default must be omitted")
 		}
 		vars, ok := gh["actions_variables"].([]interface{})
 		if !ok || len(vars) != 1 {
@@ -102,29 +143,112 @@ func TestParseOrgSettingsRequiresBillingEmail(t *testing.T) {
 	}
 }
 
-func TestRenderOrgSettingsYAMLOnlyEmitsClaimKeys(t *testing.T) {
-	settings, err := parseOrgSettings(`{
-		"billing_email": "billing@example.com",
-		"login": "example-org",
-		"name": "Example Org",
-		"plan": {"name": "team"},
-		"has_repository_projects": false
-	}`)
+func TestParseOrgSettingsRequiresPolicySettings(t *testing.T) {
+	for _, key := range orgSettingRequired {
+		_, err := parseOrgSettings(orgPayload(t, map[string]interface{}{key: nil}))
+		if err == nil || !strings.Contains(err.Error(), key) ||
+			!strings.Contains(err.Error(), "owner") {
+			t.Fatalf("missing %s: expected an error naming it and mentioning owners, got %v", key, err)
+		}
+	}
+
+	// An empty permission counts as missing, and every missing setting is listed.
+	_, err := parseOrgSettings(orgPayload(t, map[string]interface{}{
+		"default_repository_permission":   "",
+		"web_commit_signoff_required":     nil,
+		"members_can_create_repositories": nil,
+	}))
+	if err == nil ||
+		!strings.Contains(err.Error(), "default_repository_permission") ||
+		!strings.Contains(err.Error(), "web_commit_signoff_required") ||
+		!strings.Contains(err.Error(), "members_can_create_repositories") {
+		t.Fatalf("expected every missing setting to be listed, got %v", err)
+	}
+}
+
+func TestMissingOrgSettingsOnlyWarn(t *testing.T) {
+	// Settings GitHub doesn't always return must not fail the parse.
+	settings, err := parseOrgSettings(orgPayload(t, map[string]interface{}{
+		"members_can_create_internal_repositories":       nil,
+		"advanced_security_enabled_for_new_repositories": nil,
+	}))
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("settings that only warn must not fail the parse: %v", err)
 	}
-	out, err := renderOrgSettingsYAML(settings)
-	if err != nil {
-		t.Fatal(err)
+	got := strings.Join(missingOrgSettings(settings), ",")
+	want := "advanced_security_enabled_for_new_repositories,members_can_create_internal_repositories"
+	if got != want {
+		t.Fatalf("missing = %q, want %q", got, want)
 	}
-	var got map[string]interface{}
-	if err := yaml.Unmarshal([]byte(out), &got); err != nil {
-		t.Fatal(err)
+}
+
+func TestRenderOrgSettingsYAML(t *testing.T) {
+	billing := "billing@example.com"
+	for _, tc := range []struct {
+		name      string
+		overrides map[string]interface{}
+		want      map[string]interface{}
+	}{
+		{"all defaults", nil, map[string]interface{}{"billing_email": billing}},
+		{
+			"differing values, including false where the default is true",
+			map[string]interface{}{"has_repository_projects": false, "web_commit_signoff_required": true},
+			map[string]interface{}{"billing_email": billing, "has_repository_projects": false, "web_commit_signoff_required": true},
+		},
+		{
+			"internal repositories default to false: written when true",
+			map[string]interface{}{"members_can_create_internal_repositories": true},
+			map[string]interface{}{"billing_email": billing, "members_can_create_internal_repositories": true},
+		},
+		{
+			"internal repositories omitted when false",
+			map[string]interface{}{"members_can_create_internal_repositories": false},
+			map[string]interface{}{"billing_email": billing},
+		},
+		{
+			"profile fields only when they have a value",
+			map[string]interface{}{"company": "Example", "blog": "", "location": "  "},
+			map[string]interface{}{"billing_email": billing, "company": "Example"},
+		},
+		{
+			"keys outside the claim schema never reach the claim",
+			map[string]interface{}{"login": "example-org", "name": "Example", "plan": map[string]interface{}{"name": "team"}},
+			map[string]interface{}{"billing_email": billing},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := renderedOrgSettings(t, tc.overrides)
+			if len(got) != len(tc.want) {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+			for key, want := range tc.want {
+				if got[key] != want {
+					t.Fatalf("%s = %v, want %v (got %v)", key, got[key], want, got)
+				}
+			}
+		})
 	}
-	if len(got) != 2 ||
-		got["billing_email"] != "billing@example.com" ||
-		got["has_repository_projects"] != false {
-		t.Fatalf("unexpected settings: %v", got)
+}
+
+func TestRenderOrgSettingsYAMLWritesEveryNonDefault(t *testing.T) {
+	// Move every setting away from its default: each one must be written, which
+	// also proves every entry of the table is a key the claim can render.
+	flipped := map[string]interface{}{}
+	for key, def := range orgSettingDefaults {
+		if b, ok := def.(bool); ok {
+			flipped[key] = !b
+		} else {
+			flipped[key] = "admin"
+		}
+	}
+	got := renderedOrgSettings(t, flipped)
+	for key, want := range flipped {
+		if got[key] != want {
+			t.Fatalf("%s = %v, want %v", key, got[key], want)
+		}
+	}
+	if len(got) != len(flipped)+1 { // + billing_email
+		t.Fatalf("unexpected keys: %v", got)
 	}
 }
 
