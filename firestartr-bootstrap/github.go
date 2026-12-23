@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -647,37 +649,69 @@ func (m *FirestartrBootstrap) GetLatestFeatureVersion(
 	return latestVersion, nil
 }
 
-func getLatestOperatorVersion(
-	ctx context.Context,
-	pat string,
-) (string, error) {
-	destinationPath := "/tmp/gitopsk8s-repo"
-	operatorVersionMap := make(map[string]string)
+const operatorImageRepository = "ghcr.io/firestartr-pro/firestartr"
 
-	ctr, err := clonePrefappRepo(ctx, destinationPath, "gitops-k8s", pat)
+var operatorReleaseTagRegex = regexp.MustCompile(
+	`^v(\d+)\.(\d+)\.(\d+)_(?:slim|full-.+)$`,
+)
+
+// getLatestOperatorVersion returns the latest released operator version
+// (with the "v" prefix, without flavor suffix) found in the operator image
+// registry.
+func getLatestOperatorVersion(ctx context.Context) (string, error) {
+	tagsOutput, err := dag.Container().
+		From("gcr.io/go-containerregistry/crane:latest").
+		WithEnvVariable("BUST_CACHE", time.Now().String()).
+		WithExec([]string{"crane", "ls", operatorImageRepository}).
+		Stdout(ctx)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf(
+			"error listing operator image tags from %s: %w",
+			operatorImageRepository, err,
+		)
 	}
 
-	clonedDir := ctr.Directory(destinationPath)
-	operatorVersionJSON, err := clonedDir.
-		File(".release-please-manifest.json").
-		Contents(ctx)
-	if err != nil {
-		return "", err
+	return latestOperatorVersionFromTags(strings.Fields(tagsOutput))
+}
+
+// latestOperatorVersionFromTags picks the highest "vX.Y.Z" version among the
+// release tags ("vX.Y.Z_slim", "vX.Y.Z_full-<flavor>"), ignoring any other tag
+// (commit SHAs, other packages' tags, etc.).
+func latestOperatorVersionFromTags(tags []string) (string, error) {
+	var best [3]int
+	bestVersion := ""
+
+	for _, tag := range tags {
+		m := operatorReleaseTagRegex.FindStringSubmatch(tag)
+		if m == nil {
+			continue
+		}
+
+		var cur [3]int
+		for i := 0; i < 3; i++ {
+			n, err := strconv.Atoi(m[i+1])
+			if err != nil {
+				return "", err
+			}
+			cur[i] = n
+		}
+
+		if bestVersion == "" || cur[0] > best[0] ||
+			(cur[0] == best[0] && (cur[1] > best[1] ||
+				(cur[1] == best[1] && cur[2] > best[2]))) {
+			best = cur
+			bestVersion = fmt.Sprintf("v%d.%d.%d", cur[0], cur[1], cur[2])
+		}
 	}
 
-	err = json.Unmarshal([]byte(operatorVersionJSON), &operatorVersionMap)
-	if err != nil {
-		return "", err
+	if bestVersion == "" {
+		return "", fmt.Errorf(
+			"could not find any operator release tag in %s",
+			operatorImageRepository,
+		)
 	}
 
-	latestVersion, ok := operatorVersionMap["."]
-	if !ok {
-		return "", fmt.Errorf("could not find latest version for operator")
-	}
-
-	return latestVersion, nil
+	return bestVersion, nil
 }
 
 func getLatestCliVersion(
