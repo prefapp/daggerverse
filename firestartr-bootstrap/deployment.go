@@ -189,10 +189,10 @@ func (m *FirestartrBootstrap) RenderDeployment(
 	return deploymentDir, nil
 }
 
-// CreateDeploymentAzure renders and creates a PR for a dedicated Azure deployment.
-// Unlike CreateDeployment, it does not validate STS credentials and targets the
-// customer's own state-sys-services repo instead of the shared firestartr-<env>/app-firestartr.
-func (m *FirestartrBootstrap) CreateDeploymentAzure(
+// CreateDeploymentDedicated renders and creates a PR for a dedicated deployment
+// (AKS or EKS). Unlike CreateDeployment, it targets the customer's own
+// state-sys-services repo instead of the shared firestartr-<env>/app-firestartr.
+func (m *FirestartrBootstrap) CreateDeploymentDedicated(
 	ctx context.Context,
 ) (*dagger.Directory, error) {
 
@@ -204,9 +204,14 @@ func (m *FirestartrBootstrap) CreateDeploymentAzure(
 		return nil, fmt.Errorf("sys-service Helm repositories are missing from %s/.firestartr; run cmd-push-helm-repositories and merge its PR before publishing the deployment", m.Bootstrap.Org)
 	}
 
-	deploymentRenderedDir, err := m.RenderDeploymentAzure(ctx)
+	var deploymentRenderedDir *dagger.Directory
+	if m.isDedicatedAWS() {
+		deploymentRenderedDir, err = m.RenderDeploymentAWS(ctx)
+	} else {
+		deploymentRenderedDir, err = m.RenderDeploymentAzure(ctx)
+	}
 	if err != nil {
-		return nil, fmt.Errorf("rendering Azure deployment data: %w", err)
+		return nil, fmt.Errorf("rendering dedicated deployment data: %w", err)
 	}
 
 	tokenSecret := dag.SetSecret(
@@ -232,26 +237,26 @@ func (m *FirestartrBootstrap) CreateDeploymentAzure(
 	return deploymentRenderedDir, nil
 }
 
-// RenderDeploymentAzure renders the full state-sys-services directory structure
-// required for a dedicated Azure deployment under firestartr-aks/.
-func (m *FirestartrBootstrap) RenderDeploymentAzure(
+// CreateDeploymentAzure is kept for callers of the former Azure-only function.
+func (m *FirestartrBootstrap) CreateDeploymentAzure(
 	ctx context.Context,
 ) (*dagger.Directory, error) {
+	return m.CreateDeploymentDedicated(ctx)
+}
 
+// azureDeploymentConfig builds the data of the Azure dedicated templates.
+// externalDnsClientId is the client ID of the external-dns Managed Identity.
+func (m *FirestartrBootstrap) azureDeploymentConfig(externalDnsClientId string) AzureDeploymentConfig {
 	re := regexp.MustCompile("^https://")
 	webhookUri := re.ReplaceAllString(m.Bootstrap.WebhookUrl, "")
 
-	azureData := AzureDeploymentConfig{
-		Customer:           m.Bootstrap.Customer,
-		Org:                m.Bootstrap.Org,
-		OrgLowerCase:       m.GhOrgLowerCase,
-		Domain:             m.Bootstrap.Domain,
-		DeploymentPlatform: DeploymentPlatformAKS,
-		// ExternalDnsClientId defaults to the main MI here since RenderDeploymentAzure
-		// runs at PR-creation time (CmdPushDeployment) when the kind cluster may not
-		// be accessible.  Users can re-run or manually update the state-sys-services
-		// values once the dedicated external-dns MI client_id is known.
-		ExternalDnsClientId: m.Creds.CloudProvider.Config.ClientId,
+	return AzureDeploymentConfig{
+		Customer:            m.Bootstrap.Customer,
+		Org:                 m.Bootstrap.Org,
+		OrgLowerCase:        m.GhOrgLowerCase,
+		Domain:              m.Bootstrap.Domain,
+		DeploymentPlatform:  DeploymentPlatformAKS,
+		ExternalDnsClientId: externalDnsClientId,
 		Webhook: DeploymentWebhook{
 			URL:    webhookUri,
 			Secret: m.Bootstrap.WebhookSecretRef,
@@ -264,143 +269,99 @@ func (m *FirestartrBootstrap) RenderDeploymentAzure(
 			),
 		},
 	}
+}
 
-	platform := DeploymentPlatformAKS
+// RenderDeploymentAzure renders the full state-sys-services directory structure
+// required for a dedicated Azure deployment under firestartr-aks/.
+func (m *FirestartrBootstrap) RenderDeploymentAzure(
+	ctx context.Context,
+) (*dagger.Directory, error) {
+	// ExternalDnsClientId defaults to the main MI here since RenderDeploymentAzure
+	// runs at PR-creation time (CmdPushDeployment) when the kind cluster may not
+	// be accessible.  Users can re-run or manually update the state-sys-services
+	// values once the dedicated external-dns MI client_id is known.
+	azureData := m.azureDeploymentConfig(m.Creds.CloudProvider.Config.ClientId)
 
-	// Render firestartr.yaml (tenant/release descriptor)
-	tenantTmpl, err := dag.CurrentModule().Source().File("templates/deployment/azure_tenant.tmpl").Contents(ctx)
+	files, err := renderDedicatedSysServiceFiles(
+		moduleFileReader(ctx), azureData, DeploymentPlatformAKS, azureDedicatedSysServices(),
+	)
 	if err != nil {
-		return nil, fmt.Errorf("reading azure_tenant.tmpl: %w", err)
+		return nil, err
 	}
-	renderedTenant, err := renderTmpl(tenantTmpl, azureData)
-	if err != nil {
-		return nil, fmt.Errorf("rendering azure_tenant.tmpl: %w", err)
-	}
+	return directoryFromFiles(files), nil
+}
 
-	// Render firestartr/values.yaml
-	valuesTmpl, err := dag.CurrentModule().Source().File("templates/deployment/azure_values.tmpl").Contents(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("reading azure_values.tmpl: %w", err)
-	}
-	renderedValues, err := renderTmpl(valuesTmpl, azureData)
-	if err != nil {
-		return nil, fmt.Errorf("rendering azure_values.tmpl: %w", err)
-	}
+// awsDeploymentConfig builds the data of the AWS dedicated templates.
+func (m *FirestartrBootstrap) awsDeploymentConfig() AWSDeploymentConfig {
+	re := regexp.MustCompile("^https://")
+	webhookUri := re.ReplaceAllString(m.Bootstrap.WebhookUrl, "")
 
-	// Render nginx release descriptor (static — no template variables needed)
-	nginxTmpl, err := dag.CurrentModule().Source().File("templates/deployment/sys_services/nginx.tmpl").Contents(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("reading nginx.tmpl: %w", err)
-	}
-
-	// Render nginx/values.yaml (static)
-	nginxValuesTmpl, err := dag.CurrentModule().Source().File("templates/deployment/sys_services/nginx_values.tmpl").Contents(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("reading nginx_values.tmpl: %w", err)
+	cfg := m.Creds.CloudProvider.Config
+	bucket := ""
+	if cfg.Bucket != nil {
+		bucket = *cfg.Bucket
 	}
 
-	// Render cert-manager release descriptor (static)
-	certManagerTmpl, err := dag.CurrentModule().Source().File("templates/deployment/sys_services/cert_manager.tmpl").Contents(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("reading cert_manager.tmpl: %w", err)
+	return AWSDeploymentConfig{
+		Customer:           m.Bootstrap.Customer,
+		Org:                m.Bootstrap.Org,
+		OrgLowerCase:       m.GhOrgLowerCase,
+		Domain:             m.Bootstrap.Domain,
+		DeploymentPlatform: m.Bootstrap.deploymentPlatform(),
+		Region:             cfg.Region,
+		Bucket:             bucket,
+		Webhook: DeploymentWebhook{
+			URL:    webhookUri,
+			Secret: m.Bootstrap.WebhookSecretRef,
+		},
+		CloudProvider: m.Creds.CloudProvider,
+		Controller: DeploymentController{
+			Image: fmt.Sprintf("ghcr.io/firestartr-pro/firestartr:%s_full-%s",
+				m.Bootstrap.Firestartr.OperatorVersion,
+				m.Creds.CloudProvider.ImageFlavorSuffix(),
+			),
+		},
+		ControllerGithubApp: ssmGithubAppRefs(m.Bootstrap.ssmPrefix(), m.Bootstrap.Customer, "", m.GhOrgLowerCase),
+		ProviderGithubApp:   ssmGithubAppRefs(m.Bootstrap.ssmPrefix(), m.Bootstrap.Customer, "admin", m.GhOrgLowerCase),
+		ArgocdGithubApp:     ssmGithubAppRefs(m.Bootstrap.ssmPrefix(), m.Bootstrap.Customer, "argocd", m.GhOrgLowerCase),
+		PrefappBotPatRef:    m.Bootstrap.PrefappBotPatSecretRef,
 	}
+}
 
-	// Render cert-manager/values.yaml (static)
-	certManagerValuesTmpl, err := dag.CurrentModule().Source().File("templates/deployment/sys_services/cert_manager_values.tmpl").Contents(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("reading cert_manager_values.tmpl: %w", err)
+// ssmGithubAppRefs returns the SSM parameter paths of a GitHub App:
+// <ssmPrefix>/fs-<customer>[-<app>]/{app-id,pem,<org>/app-installation-id}.
+func ssmGithubAppRefs(ssmPrefix, customer, app, orgLowerCase string) DeploymentGithubApp {
+	name := fmt.Sprintf("fs-%s", customer)
+	if app != "" {
+		name = fmt.Sprintf("%s-%s", name, app)
 	}
+	prefix := fmt.Sprintf("%s/%s", ssmPrefix, name)
+	return DeploymentGithubApp{
+		GithubAppId:             prefix + "/app-id",
+		GithubAppPem:            prefix + "/pem",
+		GithubAppInstallationId: fmt.Sprintf("%s/%s/app-installation-id", prefix, orgLowerCase),
+	}
+}
 
-	// Render external-dns release descriptor (static)
-	externalDnsTmpl, err := dag.CurrentModule().Source().File("templates/deployment/sys_services/external_dns.tmpl").Contents(ctx)
+// RenderDeploymentAWS renders the full state-sys-services directory structure
+// required for a dedicated AWS deployment under <deploymentPlatform>/
+// (firestartr-eks by default).
+func (m *FirestartrBootstrap) RenderDeploymentAWS(
+	ctx context.Context,
+) (*dagger.Directory, error) {
+	files, err := renderDedicatedSysServiceFiles(
+		moduleFileReader(ctx), m.awsDeploymentConfig(), m.Bootstrap.deploymentPlatform(), awsDedicatedSysServices(),
+	)
 	if err != nil {
-		return nil, fmt.Errorf("reading external_dns.tmpl: %w", err)
+		return nil, err
 	}
+	return directoryFromFiles(files), nil
+}
 
-	// Render external-dns/values.yaml (needs Azure identity config)
-	externalDnsValuesTmpl, err := dag.CurrentModule().Source().File("templates/deployment/sys_services/external_dns_values.tmpl").Contents(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("reading external_dns_values.tmpl: %w", err)
+func directoryFromFiles(files map[string]string) *dagger.Directory {
+	directory := dag.Directory()
+	for _, file := range sortedKeys(files) {
+		directory = directory.WithNewFile(file, files[file])
 	}
-	renderedExternalDnsValues, err := renderTmpl(externalDnsValuesTmpl, azureData)
-	if err != nil {
-		return nil, fmt.Errorf("rendering external_dns_values.tmpl: %w", err)
-	}
-
-	// Render ArgoCD release descriptor (static)
-	argocdTmpl, err := dag.CurrentModule().Source().File("templates/deployment/sys_services/argocd.tmpl").Contents(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("reading argocd.tmpl: %w", err)
-	}
-
-	// Render ArgoCD/values.yaml (needs domain)
-	argocdValuesTmpl, err := dag.CurrentModule().Source().File("templates/deployment/sys_services/argocd_values.tmpl").Contents(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("reading argocd_values.tmpl: %w", err)
-	}
-	renderedArgocdValues, err := renderTmpl(argocdValuesTmpl, azureData)
-	if err != nil {
-		return nil, fmt.Errorf("rendering argocd_values.tmpl: %w", err)
-	}
-
-	// Render argo-configuration-secrets release descriptor (static)
-	argoConfigSecretsTmpl, err := dag.CurrentModule().Source().File("templates/deployment/sys_services/argo_config_secrets.tmpl").Contents(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("reading argo_config_secrets.tmpl: %w", err)
-	}
-
-	// Render argo-configuration-secrets/values.yaml
-	argoConfigSecretsValuesTmpl, err := dag.CurrentModule().Source().File("templates/deployment/sys_services/argo_config_secrets_values.tmpl").Contents(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("reading argo_config_secrets_values.tmpl: %w", err)
-	}
-	renderedArgoConfigSecretsValues, err := renderTmpl(argoConfigSecretsValuesTmpl, azureData)
-	if err != nil {
-		return nil, fmt.Errorf("rendering argo_config_secrets_values.tmpl: %w", err)
-	}
-
-	// Render argo-events release descriptor (static)
-	argoEventsTmpl, err := dag.CurrentModule().Source().File("templates/deployment/sys_services/argo_events.tmpl").Contents(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("reading argo_events.tmpl: %w", err)
-	}
-
-	// Render argo-events/values.yaml (static)
-	argoEventsValuesTmpl, err := dag.CurrentModule().Source().File("templates/deployment/sys_services/argo_events_values.tmpl").Contents(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("reading argo_events_values.tmpl: %w", err)
-	}
-
-	// Render argo-workflows release descriptor (static)
-	argoWorkflowsTmpl, err := dag.CurrentModule().Source().File("templates/deployment/sys_services/argo_workflows.tmpl").Contents(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("reading argo_workflows.tmpl: %w", err)
-	}
-
-	// Render argo-workflows/values.yaml (static)
-	argoWorkflowsValuesTmpl, err := dag.CurrentModule().Source().File("templates/deployment/sys_services/argo_workflows_values.tmpl").Contents(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("reading argo_workflows_values.tmpl: %w", err)
-	}
-
-	basePath := fmt.Sprintf("kubernetes-sys-services/%s", platform)
-	deploymentDir := dag.Directory().
-		WithNewFile(fmt.Sprintf("%s/firestartr.yaml", basePath), renderedTenant).
-		WithNewFile(fmt.Sprintf("%s/firestartr/values.yaml", basePath), renderedValues).
-		WithNewFile(fmt.Sprintf("%s/nginx.yaml", basePath), nginxTmpl).
-		WithNewFile(fmt.Sprintf("%s/nginx/values.yaml", basePath), nginxValuesTmpl).
-		WithNewFile(fmt.Sprintf("%s/cert-manager.yaml", basePath), certManagerTmpl).
-		WithNewFile(fmt.Sprintf("%s/cert-manager/values.yaml", basePath), certManagerValuesTmpl).
-		WithNewFile(fmt.Sprintf("%s/external-dns.yaml", basePath), externalDnsTmpl).
-		WithNewFile(fmt.Sprintf("%s/external-dns/values.yaml", basePath), renderedExternalDnsValues).
-		WithNewFile(fmt.Sprintf("%s/argocd.yaml", basePath), argocdTmpl).
-		WithNewFile(fmt.Sprintf("%s/argocd/values.yaml", basePath), renderedArgocdValues).
-		WithNewFile(fmt.Sprintf("%s/argo-configuration-secrets.yaml", basePath), argoConfigSecretsTmpl).
-		WithNewFile(fmt.Sprintf("%s/argo-configuration-secrets/values.yaml", basePath), renderedArgoConfigSecretsValues).
-		WithNewFile(fmt.Sprintf("%s/argo-events.yaml", basePath), argoEventsTmpl).
-		WithNewFile(fmt.Sprintf("%s/argo-events/values.yaml", basePath), argoEventsValuesTmpl).
-		WithNewFile(fmt.Sprintf("%s/argo-workflows.yaml", basePath), argoWorkflowsTmpl).
-		WithNewFile(fmt.Sprintf("%s/argo-workflows/values.yaml", basePath), argoWorkflowsValuesTmpl)
-
-	return deploymentDir, nil
+	return directory
 }
