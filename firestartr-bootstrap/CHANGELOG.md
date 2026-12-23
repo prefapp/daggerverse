@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.6.0](https://github.com/prefapp/daggerverse/compare/firestartr-bootstrap-v1.5.0...firestartr-bootstrap-v1.6.0) (2026-12-23)
+
+
+### Features
+
+* **firestartr-bootstrap:** add aws support for "bring your own cluster" ([#517](https://github.com/prefapp/daggerverse/issues/517)) ([1050934](https://github.com/prefapp/daggerverse/commit/1050934ad96d2fd655cec18cdaae92325cb5ac8c))
+
+
+### Bug Fixes
+
+* **`firestartr-bootstrap`:** download latest operator image from the correct source ([#534](https://github.com/prefapp/daggerverse/issues/534)) ([c2a8891](https://github.com/prefapp/daggerverse/commit/c2a8891c3baedd33a2b7337845464f811c503b81))
+* **firestartr-bootstrap:** pin OpenTelemetry so the module builds in the engine ([#530](https://github.com/prefapp/daggerverse/issues/530)) ([892de19](https://github.com/prefapp/daggerverse/commit/892de19ccd654d1a379d242180adf80e05e157eb))
+
 ## [1.5.0](https://github.com/prefapp/daggerverse/compare/firestartr-bootstrap-v1.4.0...firestartr-bootstrap-v1.5.0) (2026-11-19)
 
 

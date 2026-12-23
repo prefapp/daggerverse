@@ -5,10 +5,14 @@ argoEvents:
   ingress:
     enabled: true
     ingressClassName: nginx
+  # Repos whose pushes Argo Events forwards to Argo CD (argo-refresher sensor).
+  # Dedicated deployments also sync sys-services and the root apps from their own repos.
   webhooks:
     - state-infra
     - state-github
     - state-secrets
+    - state-sys-services
+    - state-argocd
   secretStoreKeysRefs:
     webhookSecret: {{ .Webhook.Secret }}
 

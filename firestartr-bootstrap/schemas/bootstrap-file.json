@@ -21,7 +21,7 @@
       "deploymentMode": {
         "type": "string",
         "enum": ["saas", "dedicated"],
-        "description": "Deployment topology. 'saas' targets the shared firestartr-<env> org (AWS). 'dedicated' targets the customer's own GitHub org (currently Azure only)."
+        "description": "Deployment topology. 'saas' targets the shared firestartr-<env> org (AWS). 'dedicated' targets the customer's own GitHub org and cluster (AKS or EKS, selected by cloudProvider.name in the credentials file)."
       },
       "env": {
         "type": "string",
@@ -34,6 +34,11 @@
       "domain": {
         "type": "string",
         "description": "Fully-qualified base domain for the dedicated deployment (e.g. 'azure-pre.firestartr.dev'). Required when deploymentMode is 'dedicated'."
+      },
+      "deploymentPlatform": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*$",
+        "description": "Dedicated AWS only. Folder under state-sys-services/kubernetes-sys-services/ for the sys-services. Defaults to 'firestartr-eks'."
       },
       "org": {
         "type": "string"

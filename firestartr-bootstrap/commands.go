@@ -141,6 +141,8 @@ func (m *FirestartrBootstrap) CmdApplySysServices(
 	// Name of the Kind cluster (e.g. "kind-firestartr").
 	kindClusterName string,
 	// Dedicated external-dns Managed Identity client ID supplied by the host.
+	// Required for Azure; ignored for AWS, which uses the external_dns_role_arn IRSA role.
+	// +optional
 	externalDnsClientId string,
 ) (string, error) {
 	if !m.isDedicatedDeployment() {
@@ -152,7 +154,7 @@ func (m *FirestartrBootstrap) CmdApplySysServices(
 		)
 	}
 
-	if externalDnsClientId == "" {
+	if m.isDedicatedAzure() && externalDnsClientId == "" {
 		return "", PrepareAndPrintError(
 			ctx,
 			"CmdApplySysServices",
@@ -188,6 +190,25 @@ with the correct Azure-specific values:
 The cluster state now matches the state-sys-services
 release descriptors. ArgoCD will manage drift going forward.
 `
+	if m.isDedicatedAWS() {
+		successMessage = `
+=====================================================
+       🚀 SYS-SERVICES APPLIED WITH VALUES 🚀
+=====================================================
+All dedicated cluster services have been installed
+on the EKS cluster with their IRSA roles:
+  - External Secrets Operator
+  - AWS Load Balancer Controller (ALB + ACM)
+  - external-dns  (Route 53)
+  - Firestartr controller
+  - ArgoCD
+  - argo-events
+  - argo-workflows
+
+The cluster state now matches the state-sys-services
+release descriptors. ArgoCD will manage drift going forward.
+`
+	}
 	return m.UpdateSummaryAndRun(ctx, successMessage), nil
 }
 
@@ -580,7 +601,7 @@ func (m *FirestartrBootstrap) CmdPushDeployment(
 ) (string, error) {
 
 	if m.isDedicatedDeployment() {
-		_, err := m.CreateDeploymentAzure(ctx)
+		_, err := m.CreateDeploymentDedicated(ctx)
 		if err != nil {
 			errorMessage := PrepareAndPrintError(
 				ctx,
@@ -594,7 +615,7 @@ func (m *FirestartrBootstrap) CmdPushDeployment(
 		summary := m.UpdateSummaryAndRunForPushDeploymentStep(
 			ctx,
 			fmt.Sprintf("https://github.com/%s/state-sys-services", m.Bootstrap.Org),
-			fmt.Sprintf("%s  /  %s  /  *", m.Bootstrap.Org, DeploymentPlatformAKS),
+			fmt.Sprintf("%s  /  %s  /  *", m.Bootstrap.Org, m.Bootstrap.deploymentPlatform()),
 		)
 		return summary, nil
 	}

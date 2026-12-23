@@ -1,0 +1,11 @@
+clusterName: "{{ .CloudProvider.Config.EksClusterName }}"
+region: "{{ .Region }}"
+{{- if .CloudProvider.Config.VpcId }}
+vpcId: "{{ .CloudProvider.Config.VpcId }}"
+{{- end }}
+
+serviceAccount:
+  create: true
+  name: alb-ingress-controller
+  annotations:
+    eks.amazonaws.com/role-arn: "{{ .CloudProvider.Config.AlbControllerRoleArn }}"
