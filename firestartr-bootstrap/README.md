@@ -675,7 +675,7 @@ dagger --bootstrap-file="./Bootstrapfile.yaml" \
 
 This step is **only needed for dedicated deployments**. It renders the provider-specific Helm values and applies them directly to the cluster, ensuring all cluster services are correctly configured from the start.
 
-- **Azure:** applies nginx, cert-manager, external-dns, ArgoCD, argo-events and argo-workflows to the AKS cluster named by `aks_cluster_name`. Pass the external-dns Managed Identity client ID with `--external-dns-client-id=<client-id>`.
+- **Azure:** applies ESO, the Firestartr controller, nginx, cert-manager, external-dns, ArgoCD, argo-events and argo-workflows to the AKS cluster named by `aks_cluster_name`. Pass the external-dns Managed Identity client ID with `--external-dns-client-id=<client-id>`.
 - **AWS:** gets a kubeconfig with `aws eks update-kubeconfig` for `eks_cluster_name`, using the bootstrap credentials, and applies ESO, the AWS Load Balancer Controller, external-dns, the Firestartr controller, ArgoCD, argo-events and argo-workflows with their IRSA roles. It waits for the ESO and ALB webhooks to be ready before applying the resources they validate. No `--external-dns-client-id` is needed.
 - **Both:** finally applies the root ArgoCD Applications, `apps` and `sys-services`, the same manifests that `cmd-push-argo` puts at the root of `state-argocd`. They create every other Application and ApplicationSet. Until the `state-argocd` PR is merged they report that their path does not exist; ArgoCD syncs them as soon as it is, with no manual `kubectl apply`.
 
@@ -695,7 +695,7 @@ dagger --bootstrap-file="./Bootstrapfile.yaml" \
 The dedicated `state-argocd` PR includes the three Firestartr state applications,
 root `Application.apps.yaml` and `Application.sys-services.yaml` manifests, and an
 ApplicationSet/AppProject pair under `sys-services/` for each bootstrapped service:
-Firestartr, nginx, cert-manager, external-dns, ArgoCD, ArgoCD configuration secrets,
+External Secrets, Firestartr, nginx, cert-manager, external-dns, ArgoCD, ArgoCD configuration secrets,
 Argo Events, and Argo Workflows. These ApplicationSets watch the `deployment` branch
 of `<org>/state-sys-services` under `kubernetes-sys-services/firestartr-aks/`.
 Each project allows the matching repository, destination namespace, and required

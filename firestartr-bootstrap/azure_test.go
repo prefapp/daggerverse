@@ -64,10 +64,11 @@ func TestDedicatedArgoCDHierarchy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 18 {
-		t.Fatalf("expected two root Applications and eight ApplicationSet/AppProject pairs, got %d", len(files))
+	if len(files) != 20 {
+		t.Fatalf("expected two root Applications and nine ApplicationSet/AppProject pairs, got %d", len(files))
 	}
 	namespaces := map[string]string{
+		"external-secrets":           "external-secrets",
 		"firestartr":                 "firestartr",
 		"nginx":                      "ingress-nginx",
 		"cert-manager":               "cert-manager",
@@ -304,10 +305,10 @@ func TestMissingSysServiceHelmRepositories(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(missing) != 2 {
-		t.Fatalf("expected only nginx and cert-manager to be missing, got %v", missing)
+	if len(missing) != 3 {
+		t.Fatalf("expected only external-secrets, nginx and cert-manager to be missing, got %v", missing)
 	}
-	for _, name := range []string{"ingress-nginx", "cert-manager"} {
+	for _, name := range []string{"external-secrets", "ingress-nginx", "cert-manager"} {
 		file := "helm_repositories/" + name + ".yaml"
 		var repository helmRepository
 		if err := yaml.Unmarshal([]byte(missing[file]), &repository); err != nil {
@@ -413,7 +414,7 @@ func assertExternalDnsSubject(t *testing.T, rawValues string) {
 	}
 }
 
-func TestAzureDedicatedSysServiceFilesAreUnchanged(t *testing.T) {
+func TestAzureDedicatedSysServiceFiles(t *testing.T) {
 	data := AzureDeploymentConfig{
 		Customer:            "azprefapp",
 		Org:                 "example-org",
@@ -435,7 +436,7 @@ func TestAzureDedicatedSysServiceFilesAreUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{}
-	for _, dir := range []string{"firestartr", "nginx", "cert-manager", "external-dns", "argocd", "argo-configuration-secrets", "argo-events", "argo-workflows"} {
+	for _, dir := range []string{"external-secrets", "firestartr", "nginx", "cert-manager", "external-dns", "argocd", "argo-configuration-secrets", "argo-events", "argo-workflows"} {
 		want = append(want, "kubernetes-sys-services/firestartr-aks/"+dir+".yaml", "kubernetes-sys-services/firestartr-aks/"+dir+"/values.yaml")
 	}
 	if len(files) != len(want) {

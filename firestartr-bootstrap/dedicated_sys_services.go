@@ -38,6 +38,7 @@ func withWebhooks(extra ...map[string]string) []map[string]string {
 // azureDedicatedSysServices lists the sys-services of a dedicated AKS deployment.
 func azureDedicatedSysServices() []dedicatedSysService {
 	return []dedicatedSysService{
+		{"external-secrets", "external-secrets", "external-secrets", "templates/deployment/sys_services/external_secrets.tmpl", "templates/deployment/sys_services/external_secrets_values.tmpl", withWebhooks()},
 		{"firestartr", "firestartr", "firestartr", "templates/deployment/azure_tenant.tmpl", "templates/deployment/azure_values.tmpl", nil},
 		// The ingress-nginx chart creates a cluster-scoped IngressClass by
 		// default; without it the AppProject rejects it during sync.
@@ -57,6 +58,7 @@ func azureDedicatedSysServices() []dedicatedSysService {
 // is no nginx or cert-manager.
 func awsDedicatedSysServices() []dedicatedSysService {
 	return []dedicatedSysService{
+		{"external-secrets", "external-secrets", "external-secrets", "templates/deployment/sys_services/external_secrets.tmpl", "templates/deployment/sys_services/external_secrets_values.tmpl", withWebhooks()},
 		{"firestartr", "firestartr", "firestartr", "templates/deployment/azure_tenant.tmpl", "templates/deployment/aws_values.tmpl", nil},
 		{"alb", "aws-load-balancer-controller", "kube-system", "templates/deployment/sys_services/aws_load_balancer_controller.tmpl", "templates/deployment/sys_services/aws_load_balancer_controller_values.tmpl",
 			withWebhooks(

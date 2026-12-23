@@ -270,7 +270,7 @@ func TestAWSDedicatedSysServiceFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	wantDirs := []string{"firestartr", "alb", "external-dns", "argocd", "argo-configuration-secrets", "argo-events", "argo-workflows"}
+	wantDirs := []string{"external-secrets", "firestartr", "alb", "external-dns", "argocd", "argo-configuration-secrets", "argo-events", "argo-workflows"}
 	if len(files) != 2*len(wantDirs) {
 		t.Fatalf("expected %d files, got %d: %v", 2*len(wantDirs), len(files), sortedKeys(files))
 	}
@@ -602,6 +602,84 @@ func TestAWSSysServicesApplyScript(t *testing.T) {
 		}
 		if descriptor.Version != version {
 			t.Errorf("%s version %q, initial install uses %q", file, descriptor.Version, version)
+		}
+	}
+}
+
+// An unpinned chart installs whatever version is latest when the bootstrap runs.
+func TestSysServicesChartsArePinned(t *testing.T) {
+	pinned := regexp.MustCompile(` --version v?\d+\.\d+\.\d+ `)
+	for name, script := range map[string]string{
+		"aws":   awsSysServicesApplyScript(),
+		"azure": sysServicesApplyScript(),
+	} {
+		charts := 0
+		for _, line := range strings.Split(script, "\n") {
+			if !strings.HasPrefix(line, "helm template ") {
+				continue
+			}
+			charts++
+			if !pinned.MatchString(line) {
+				t.Errorf("%s: chart version is not pinned: %s", name, line)
+			}
+		}
+		if charts == 0 {
+			t.Errorf("%s: no helm template command found", name)
+		}
+	}
+}
+
+// Everything cmd-apply-sys-services installs must also be pushed to
+// state-sys-services at the same version, or ArgoCD never manages it.
+func TestSysServicesScriptsMatchDescriptors(t *testing.T) {
+	// The AKS script still installs an older firestartr chart than the
+	// descriptor; ArgoCD upgrades it on the first sync.
+	knownMismatches := map[string]string{"azure/firestartr": "3.5.0"}
+
+	command := regexp.MustCompile(`helm template (\S+) \S+/(\S+) -n (\S+) --version (\S+)`)
+	for provider, tc := range map[string]struct {
+		script   string
+		services []dedicatedSysService
+	}{
+		"aws":   {awsSysServicesApplyScript(), awsDedicatedSysServices()},
+		"azure": {sysServicesApplyScript(), azureDedicatedSysServices()},
+	} {
+		type release struct{ chart, namespace, version string }
+		pushed := map[string]release{}
+		for _, service := range tc.services {
+			content, err := os.ReadFile(service.Descriptor)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var descriptor struct {
+				ReleaseName string `yaml:"releaseName"`
+				Chart       string `yaml:"chart"`
+				Version     string `yaml:"version"`
+			}
+			if err := yaml.Unmarshal(content, &descriptor); err != nil {
+				t.Fatal(err)
+			}
+			_, chart, _ := strings.Cut(descriptor.Chart, "/")
+			pushed[descriptor.ReleaseName] = release{chart, service.Namespace, descriptor.Version}
+		}
+
+		installed := command.FindAllStringSubmatch(tc.script, -1)
+		if len(installed) != len(tc.services) {
+			t.Errorf("%s: the script installs %d charts, but %d are pushed", provider, len(installed), len(tc.services))
+		}
+		for _, match := range installed {
+			got := release{match[2], match[3], match[4]}
+			want, ok := pushed[match[1]]
+			if !ok {
+				t.Errorf("%s: %s is installed but not pushed to state-sys-services", provider, match[1])
+				continue
+			}
+			if version, ok := knownMismatches[provider+"/"+match[1]]; ok {
+				want.version = version
+			}
+			if got != want {
+				t.Errorf("%s: %s is installed as %+v, but pushed as %+v", provider, match[1], got, want)
+			}
 		}
 	}
 }

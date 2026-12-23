@@ -10,6 +10,7 @@ import (
 )
 
 var sysServiceHelmRepositoryTemplates = map[string]string{
+	"external-secrets":           "templates/deployment/sys_services/external_secrets.tmpl",
 	"firestartr-controller":      "templates/deployment/azure_tenant.tmpl",
 	"ingress-nginx":              "templates/deployment/sys_services/nginx.tmpl",
 	"cert-manager":               "templates/deployment/sys_services/cert_manager.tmpl",
@@ -21,6 +22,7 @@ var sysServiceHelmRepositoryTemplates = map[string]string{
 // awsSysServiceHelmRepositoryTemplates maps the Helm repository alias of each
 // dedicated AWS sys-service to a release descriptor that uses it.
 var awsSysServiceHelmRepositoryTemplates = map[string]string{
+	"external-secrets":           "templates/deployment/sys_services/external_secrets.tmpl",
 	"firestartr-controller":      "templates/deployment/azure_tenant.tmpl",
 	"aws":                        "templates/deployment/sys_services/aws_load_balancer_controller.tmpl",
 	"external-dns":               "templates/deployment/sys_services/external_dns.tmpl",
