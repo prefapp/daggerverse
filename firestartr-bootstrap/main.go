@@ -161,12 +161,12 @@ func New(
 
 	// calculate operator and CLI versions if necessary (when equal to "latest")
 	if bootstrap.Firestartr.OperatorVersion == "latest" {
-		opVer, err := getLatestOperatorVersion(ctx, creds.GithubApp.PrefappBotPat)
+		opVer, err := getLatestOperatorVersion(ctx)
 		if err != nil {
 			return nil, err
 		}
 
-		bootstrap.Firestartr.OperatorVersion = fmt.Sprintf("v%s", opVer)
+		bootstrap.Firestartr.OperatorVersion = opVer
 	}
 	if bootstrap.Firestartr.CliVersion == "latest" {
 		cliVer, err := getLatestCliVersion(ctx)
