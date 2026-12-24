@@ -165,6 +165,22 @@ func featureNeedsVersionResolution(
 	return feature.Version == "latest" || feature.Version == ""
 }
 
+// componentsNeedFeatureVersionResolution reports whether any feature of the
+// given components needs its version resolved to the latest release. It lets
+// callers avoid loading the features release metadata when nothing needs it.
+func componentsNeedFeatureVersionResolution(
+	components []Component,
+) bool {
+	for _, component := range components {
+		for _, feature := range component.Features {
+			if featureNeedsVersionResolution(feature) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func excludeElementsFromSliceByPattern(
 	slice []string,
 	regexPattern string,

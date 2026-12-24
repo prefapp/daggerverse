@@ -55,6 +55,56 @@ func TestFeatureNeedsVersionResolution(t *testing.T) {
 	}
 }
 
+func TestComponentsNeedFeatureVersionResolution(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		components []Component
+		want       bool
+	}{
+		{"no components", nil, false},
+		{"no features", []Component{{Name: "a"}}, false},
+		{
+			"all pinned to refs",
+			[]Component{
+				{Name: "a", Features: []Feature{{Name: "f", Ref: "branch"}}},
+				{Name: "b", Features: []Feature{{Name: "g", Ref: "v2"}}},
+			},
+			false,
+		},
+		{
+			"all pinned to versions",
+			[]Component{
+				{Name: "a", Features: []Feature{{Name: "f", Version: "1.0.0"}}},
+			},
+			false,
+		},
+		{
+			"ref and latest",
+			[]Component{
+				{Name: "a", Features: []Feature{{Name: "f", Ref: "branch"}}},
+				{Name: "b", Features: []Feature{{Name: "g", Version: "latest"}}},
+			},
+			true,
+		},
+		{
+			"ref and empty version",
+			[]Component{
+				{Name: "a", Features: []Feature{
+					{Name: "f", Ref: "branch"},
+					{Name: "g"},
+				}},
+			},
+			true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := componentsNeedFeatureVersionResolution(tc.components); got != tc.want {
+				t.Errorf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestComponentsTemplateRendersFeatureRefInsteadOfVersion(t *testing.T) {
 	content, err := os.ReadFile("templates/components.tmpl")
 	if err != nil {
