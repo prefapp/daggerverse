@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.0](https://github.com/prefapp/daggerverse/compare/firestartr-bootstrap-v1.6.0...firestartr-bootstrap-v1.7.0) (2026-12-24)
+
+
+### Features
+
+* **`firestarter-bootstrap`:** allow `ref` in configuration file ([#535](https://github.com/prefapp/daggerverse/issues/535)) ([20196eb](https://github.com/prefapp/daggerverse/commit/20196eb20d74d59102e261ef1d03d628cb7cbcd0))
+
 ## [1.6.0](https://github.com/prefapp/daggerverse/compare/firestartr-bootstrap-v1.5.0...firestartr-bootstrap-v1.6.0) (2026-12-23)
 
 
