@@ -11,8 +11,8 @@ defaultFirestartrGroup: firestartr # default group for firestartr users and rela
 
 firestartr:
   # Check latest available release at github.com/firestartr-pro/firestartr
-  operator: <operator_version> # Ex. v1.56.1 or "latest"
-  cli: <cli_version> # Ex. v1.56.1 or "latest"
+  operator: <operator_version> # Ex. v2.11.0 or "latest". Minimum: v2.11.0
+  cli: <cli_version> # Ex. 2.11.0 or "latest". Minimum: 2.11.0
 
 pushFiles:
   claims:
