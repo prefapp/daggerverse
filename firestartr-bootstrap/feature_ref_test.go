@@ -61,53 +61,63 @@ func TestComponentsTemplateRendersFeatureRefInsteadOfVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	bootstrap := Bootstrap{
-		Org:                    "example-org",
-		DefaultFirestartrGroup: "firestartr",
-		Components: []Component{
-			{
-				Name:          "claims",
-				Description:   "claims",
-				DefaultBranch: "main",
-				Features: []Feature{
-					{Name: "claims_repo", Ref: "claims_repo-v2"},
-					{Name: "other", Version: "1.0.0"},
+	// Valid git refs that YAML would resolve to a non-string type when
+	// rendered unquoted, plus a regular ref.
+	refs := []string{"claims_repo-v2", "true", "123", "null", "1.0", "~", "yes", "0x1F"}
+
+	for _, ref := range refs {
+		t.Run(ref, func(t *testing.T) {
+			bootstrap := Bootstrap{
+				Org:                    "example-org",
+				DefaultFirestartrGroup: "firestartr",
+				Components: []Component{
+					{
+						Name:          "claims",
+						Description:   "claims",
+						DefaultBranch: "main",
+						Features: []Feature{
+							{Name: "claims_repo", Ref: ref},
+							{Name: "other", Version: "1.0.0"},
+						},
+					},
 				},
-			},
-		},
-	}
+			}
 
-	rendered, err := renderTmpl(string(content), bootstrap)
-	if err != nil {
-		t.Fatal(err)
-	}
+			rendered, err := renderTmpl(string(content), bootstrap)
+			if err != nil {
+				t.Fatal(err)
+			}
 
-	var claim struct {
-		Providers struct {
-			Github struct {
-				Features []map[string]string `yaml:"features"`
-			} `yaml:"github"`
-		} `yaml:"providers"`
-	}
-	if err := yamlv3.Unmarshal([]byte(rendered), &claim); err != nil {
-		t.Fatalf("rendered claim is not valid YAML: %v\n%s", err, rendered)
-	}
+			// Decode into `any` (not map[string]string) so a scalar emitted
+			// unquoted as a bool/number/null is not silently coerced.
+			var claim struct {
+				Providers struct {
+					Github struct {
+						Features []map[string]any `yaml:"features"`
+					} `yaml:"github"`
+				} `yaml:"providers"`
+			}
+			if err := yamlv3.Unmarshal([]byte(rendered), &claim); err != nil {
+				t.Fatalf("rendered claim is not valid YAML: %v\n%s", err, rendered)
+			}
 
-	features := claim.Providers.Github.Features
-	if len(features) != 2 {
-		t.Fatalf("expected 2 features, got %d\n%s", len(features), rendered)
-	}
-	if features[0]["ref"] != "claims_repo-v2" {
-		t.Errorf("expected ref claims_repo-v2, got %v", features[0])
-	}
-	if _, has := features[0]["version"]; has {
-		t.Errorf("feature with ref must not render version: %v", features[0])
-	}
-	if features[1]["version"] != "1.0.0" {
-		t.Errorf("expected version 1.0.0, got %v", features[1])
-	}
-	if _, has := features[1]["ref"]; has {
-		t.Errorf("feature with version must not render ref: %v", features[1])
+			features := claim.Providers.Github.Features
+			if len(features) != 2 {
+				t.Fatalf("expected 2 features, got %d\n%s", len(features), rendered)
+			}
+			if got, ok := features[0]["ref"].(string); !ok || got != ref {
+				t.Errorf("expected string ref %q, got %#v\n%s", ref, features[0]["ref"], rendered)
+			}
+			if _, has := features[0]["version"]; has {
+				t.Errorf("feature with ref must not render version: %v", features[0])
+			}
+			if features[1]["version"] != "1.0.0" {
+				t.Errorf("expected version 1.0.0, got %v", features[1])
+			}
+			if _, has := features[1]["ref"]; has {
+				t.Errorf("feature with version must not render ref: %v", features[1])
+			}
+		})
 	}
 }
 

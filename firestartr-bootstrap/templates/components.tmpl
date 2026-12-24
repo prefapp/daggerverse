@@ -37,7 +37,7 @@ providers:
       {{- range $index, $feature := $claim.Features }}
       - name: {{ $feature.Name }}
         {{- if $feature.Ref }}
-        ref: {{ $feature.Ref }}
+        ref: {{ $feature.Ref | quote }}
         {{- else }}
         version: {{ $feature.Version }}
         {{- end }}
