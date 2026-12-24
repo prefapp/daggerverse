@@ -154,10 +154,15 @@ func executeCurlCommand(
 	return execContainer, nil
 }
 
+// featureNeedsVersionResolution reports whether the feature's version must be
+// resolved to the latest release. Features pinned to a ref are never resolved.
 func featureNeedsVersionResolution(
-	featureVersion string,
+	feature Feature,
 ) bool {
-	return featureVersion == "latest" || featureVersion == ""
+	if feature.Ref != "" {
+		return false
+	}
+	return feature.Version == "latest" || feature.Version == ""
 }
 
 func excludeElementsFromSliceByPattern(

@@ -142,7 +142,7 @@ func (m *FirestartrBootstrap) SetLatestFeatureVersionWhenNecessary(
 
 	for i, component := range m.Bootstrap.Components {
 		for j, feature := range component.Features {
-			if featureNeedsVersionResolution(feature.Version) {
+			if featureNeedsVersionResolution(feature) {
 				latestVersion, err := m.GetLatestFeatureVersion(
 					ctx, feature.Name,
 				)
