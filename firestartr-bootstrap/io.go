@@ -136,6 +136,13 @@ func (m *FirestartrBootstrap) SetLatestFeatureVersionWhenNecessary(
 	ctx context.Context,
 	ghToken *dagger.Secret,
 ) error {
+	// Only load the features release manifest when at least one feature
+	// needs its version resolved (features pinned to a ref or to a concrete
+	// version don't depend on it).
+	if !componentsNeedFeatureVersionResolution(m.Bootstrap.Components) {
+		return nil
+	}
+
 	err := m.SetLatestFeatureVersionInfo(ctx, ghToken)
 	if err != nil {
 		return err
@@ -143,7 +150,7 @@ func (m *FirestartrBootstrap) SetLatestFeatureVersionWhenNecessary(
 
 	for i, component := range m.Bootstrap.Components {
 		for j, feature := range component.Features {
-			if featureNeedsVersionResolution(feature.Version) {
+			if featureNeedsVersionResolution(feature) {
 				latestVersion, err := m.GetLatestFeatureVersion(
 					ctx, feature.Name,
 				)
