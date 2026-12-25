@@ -121,6 +121,17 @@ func getCrsDotConfigDir(
 		return nil, err
 	}
 
+	orgrulesetDefaults, err := RenderDotConfigFile(
+		ctx,
+		dag.CurrentModule().
+			Source().
+			File("templates/crs_config/resources/defaults_github_orgruleset.tmpl"),
+		defaultsInterface,
+	)
+	if err != nil {
+		return nil, err
+	}
+
 	claimsDotConfigDir := dag.Directory().
 		WithNewDirectory("/.config").
 		WithNewFile("branch_strategies.yaml", branchStrategies).
@@ -129,7 +140,8 @@ func getCrsDotConfigDir(
 		WithNewFile("resources/defaults_github_membership.yaml", membersDefaults).
 		WithNewFile("resources/defaults_github_repository.yaml", repoDefaults).
 		WithNewFile("resources/defaults_github_orgwebhook.yaml", orgwebhookDefaults).
-		WithNewFile("resources/defaults_github_orgsettings.yaml", orgsettingsDefaults)
+		WithNewFile("resources/defaults_github_orgsettings.yaml", orgsettingsDefaults).
+		WithNewFile("resources/defaults_github_orgruleset.yaml", orgrulesetDefaults)
 
 	return claimsDotConfigDir, nil
 }
