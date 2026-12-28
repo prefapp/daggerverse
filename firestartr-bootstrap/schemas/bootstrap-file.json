@@ -187,11 +187,21 @@
                   },
                   "version": {
                     "type": "string"
+                  },
+                  "ref": {
+                    "type": "string",
+                    "minLength": 1
                   }
                 },
                 "required": [
                   "name"
-                ]
+                ],
+                "not": {
+                  "required": [
+                    "version",
+                    "ref"
+                  ]
+                }
               }
             },
             "variables": {

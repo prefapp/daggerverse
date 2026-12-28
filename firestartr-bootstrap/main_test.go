@@ -44,6 +44,39 @@ func TestInjectDedicatedComponentsDoesNotDuplicateFeatureAtDifferentVersion(t *t
 	}
 }
 
+// TestInjectDedicatedComponentsDoesNotBackfillVersionOnRefFeature ensures a
+// state_repo_sys_services feature pinned to a ref doesn't also get the default
+// version, since ref and version are mutually exclusive.
+func TestInjectDedicatedComponentsDoesNotBackfillVersionOnRefFeature(t *testing.T) {
+	bootstrap := &Bootstrap{
+		Components: []Component{
+			{
+				Name: "state-sys-services",
+				Features: []Feature{
+					{Name: "state_repo_sys_services", Ref: "my-branch"},
+				},
+			},
+		},
+	}
+
+	components := injectDedicatedComponents(bootstrap)
+
+	for _, component := range components {
+		if component.Name != "state-sys-services" {
+			continue
+		}
+		if len(component.Features) != 1 {
+			t.Fatalf("expected one feature, got %d", len(component.Features))
+		}
+		feature := component.Features[0]
+		if feature.Ref != "my-branch" || feature.Version != "" {
+			t.Errorf("expected ref preserved and no version, got %+v", feature)
+		}
+		return
+	}
+	t.Fatal("expected state-sys-services component to be present")
+}
+
 // TestInjectDedicatedComponentsAddsDefaultFeatureWhenMissing covers the common
 // case where the feature is entirely absent and must be added with the
 // default version.

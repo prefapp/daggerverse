@@ -98,6 +98,9 @@ type Variable struct {
 type Feature struct {
 	Name    string `yaml:"name"`
 	Version string `yaml:"version"`
+	// Ref pins the feature to a git ref (branch/tag/sha) instead of a released
+	// version. It is mutually exclusive with Version.
+	Ref string `yaml:"ref"`
 }
 
 type AdditionalBranch struct {

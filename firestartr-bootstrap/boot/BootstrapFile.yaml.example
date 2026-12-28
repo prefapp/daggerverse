@@ -51,6 +51,7 @@ components:
     features:
       - name: claims_repo
         version: latest  # You can omit this field to use the latest avaliable version
+        # ref: claims_repo-v2  # Alternative to "version": pin to a git ref (cannot be combined with "version")
     secrets:
       - name: FS_IMPORT_PEM_FILE
         value: "ref:secretsclaim:firestartr-secrets:fs-import-pem"
