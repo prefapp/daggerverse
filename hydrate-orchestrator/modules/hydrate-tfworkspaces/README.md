@@ -2,7 +2,7 @@
 
 Renders Terraform Workspace claims as Kubernetes Custom Resources (CRs) into the wet repository, using the Firestartr operator image. See the [orchestrator README](../../README.md) for how it fits into the pipeline.
 
-## Constructor
+## Module arguments
 
 | Argument | Required | Description |
 |---|---|---|
@@ -12,7 +12,7 @@ Renders Terraform Workspace claims as Kubernetes Custom Resources (CRs) into the
 
 An optional `.github/hydrate_tfworkspaces_config.yaml` in the values directory can override the Firestartr operator `image`.
 
-## `render`
+## `render` arguments
 
 | Argument | Required | Default | Description |
 |---|---|---|---|

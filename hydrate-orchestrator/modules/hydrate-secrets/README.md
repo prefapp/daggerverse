@@ -2,7 +2,7 @@
 
 Generates Kubernetes Secrets (for example, database passwords) using External Secrets and links them to Terraform Workspaces, using the Firestartr operator image. See the [orchestrator README](../../README.md) for how it fits into the pipeline.
 
-## Constructor
+## Module arguments
 
 | Argument | Required | Description |
 |---|---|---|
@@ -12,7 +12,7 @@ Generates Kubernetes Secrets (for example, database passwords) using External Se
 
 It reads the optional `.github/hydrate_tfworkspaces_config.yaml` in the values directory to override the Firestartr operator `image`. This is the same file `hydrate-tfworkspaces` uses.
 
-## `render`
+## `render` arguments
 
 | Argument | Required | Description |
 |---|---|---|

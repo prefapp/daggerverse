@@ -34,7 +34,9 @@ The **Pull Model Rendering System** streamlines the deployment of Kubernetes obj
 
 ## Usage
 
-The orchestrator is a Dagger module. Its constructor takes:
+### Module arguments
+
+The orchestrator is a Dagger module. Its module arguments are:
 
 | Argument | Required | Default | Description |
 |---|---|---|---|
@@ -49,6 +51,8 @@ The orchestrator is a Dagger module. Its constructor takes:
 | `gh-cli-version` | no | `v2.66.1` | GitHub CLI version to download. |
 | `local-gh-cli-path` | no | | GitHub CLI binary on the runner. If unset, it is downloaded. |
 
+### Functions
+
 The main entry points are:
 
 - `generate-deployment`: hydrates the wet repository and opens the pull request.
@@ -58,7 +62,7 @@ The main entry points are:
 
 Run `dagger functions` in this directory to list them, or `dagger call <function> --help` for the exact flags of each one.
 
-Each rendering module is also a standalone Dagger module in `modules/`. Their constructors take `values-dir`, `wet-repo-dir` and `dot-firestartr-dir`, and `hydrate-kubernetes` also takes a render type. Their `render` function returns the rendered directories:
+Each rendering module is also a standalone Dagger module in `modules/`. Their module arguments are `values-dir`, `wet-repo-dir` and `dot-firestartr-dir`, and `hydrate-kubernetes` also takes a render type. Their `render` function returns the rendered directories. Its arguments are:
 
 | Module | `render` arguments |
 |---|---|

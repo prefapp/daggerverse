@@ -2,7 +2,7 @@
 
 Renders Kubernetes objects (core objects and workloads) from a values directory into the wet repository, using Helmfile. See the [orchestrator README](../../README.md) for how it fits into the pipeline.
 
-## Constructor
+## Module arguments
 
 | Argument | Required | Default | Description |
 |---|---|---|---|
@@ -15,7 +15,7 @@ Renders Kubernetes objects (core objects and workloads) from a values directory 
 | `helm-config-dir` | no | | Helm config directory, used for the registry login. |
 | `render-type` | no | `apps` | `apps` or `sys-services`. It selects the bundled `helm-apps/` or `helm-sys-services/` templates. |
 
-## `render`
+## `render` arguments
 
 | Argument | Required | Default | Description |
 |---|---|---|---|
