@@ -257,9 +257,9 @@ func TestVersionAtLeast(t *testing.T) {
 		version string
 		want    bool
 	}{
-		{"v2.11.0", true}, {"2.11.0", true}, {"v2.11.1", true},
-		{"v3.0.0", true}, {"3.3.2", true}, {"v2.10.9", false},
-		{"v1.56.1", false}, {"2.11.0-rc1", true},
+		{"v3.0.0", true}, {"3.0.0", true}, {"v3.0.1", true},
+		{"v3.3.2", true}, {"v2.11.0", false}, {"v2.99.9", false},
+		{"v1.56.1", false}, {"3.0.0-rc1", true},
 	} {
 		got, err := versionAtLeast(tc.version, minOrgVariablesVersion)
 		if err != nil || got != tc.want {
@@ -279,17 +279,17 @@ func TestValidateFirestartrVersions(t *testing.T) {
 			Firestartr: Firestartr{OperatorVersion: operator, CliVersion: cli},
 		}}
 	}
-	if err := newBootstrap("v2.11.0", "2.11.0").ValidateFirestartrVersions(); err != nil {
+	if err := newBootstrap("v3.0.0", "3.0.0").ValidateFirestartrVersions(); err != nil {
 		t.Fatal(err)
 	}
-	if err := newBootstrap("v2.10.0", "2.11.0").ValidateFirestartrVersions(); err == nil {
+	if err := newBootstrap("v2.11.0", "3.0.0").ValidateFirestartrVersions(); err == nil {
 		t.Fatal("old operator must be rejected")
 	}
-	if err := newBootstrap("v2.11.0", "2.10.0").ValidateFirestartrVersions(); err == nil {
+	if err := newBootstrap("v3.0.0", "2.11.0").ValidateFirestartrVersions(); err == nil {
 		t.Fatal("old CLI must be rejected")
 	}
 	// Both problems are reported, in a fixed order.
-	err := newBootstrap("v2.10.0", "2.10.0").ValidateFirestartrVersions()
+	err := newBootstrap("v2.11.0", "2.11.0").ValidateFirestartrVersions()
 	if err == nil ||
 		!strings.Contains(err.Error(), "firestartr.operator") ||
 		!strings.Contains(err.Error(), "firestartr.cli") ||

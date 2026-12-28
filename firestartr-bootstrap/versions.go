@@ -7,10 +7,10 @@ import (
 	"strings"
 )
 
-// minOrgVariablesVersion is the first Firestartr release (operator and CLI)
+// minOrgVariablesVersion is the minimum Firestartr release (operator and CLI)
 // that supports FirestartrGithubOrganizationVariableSection and the
 // actions_variables field of the OrgSettingsClaim.
-var minOrgVariablesVersion = [3]int{2, 11, 0}
+var minOrgVariablesVersion = [3]int{3, 0, 0}
 
 // parseVersion parses "v1.2.3", "1.2.3" or "1.2.3-suffix" into its numeric
 // major, minor and patch components.
