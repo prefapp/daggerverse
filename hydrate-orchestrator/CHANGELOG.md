@@ -1,5 +1,17 @@
 # Changelog
 
+## [7.0.0](https://github.com/prefapp/daggerverse/compare/hydrate-orchestrator-v6.6.1...hydrate-orchestrator-v7.0.0) (2026-12-28)
+
+
+### Bug Fixes
+
+* **`hydrate-orchestrator`:** reject explicit contexts in TFWorkspace claims and allow usage of * in platform configuration ([#522](https://github.com/prefapp/daggerverse/issues/522)) ([d035f16](https://github.com/prefapp/daggerverse/commit/d035f16c165d605318324006bc8f3f05da85cd87))
+
+
+### Miscellaneous Chores
+
+* **hydrate-orchestrator:** fix release to 7.0.0 ([0866b20](https://github.com/prefapp/daggerverse/commit/0866b200dcc18177c8b036f84b4bd17d2d7f72e1))
+
 ## [6.6.1](https://github.com/prefapp/daggerverse/compare/hydrate-orchestrator-v6.6.0...hydrate-orchestrator-v6.6.1) (2026-12-17)
 
 
