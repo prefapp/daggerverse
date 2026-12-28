@@ -6,6 +6,6 @@
    "hydrate-orchestrator": "6.6.1",
    "gh": "1.4.2",
    "validate-crds": "2.0.0",
-   "kind": "2.0.0",
+   "kind": "7.0.0",
    "update-claims-features": "1.2.4"
 }
