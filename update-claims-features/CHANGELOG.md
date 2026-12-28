@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.0.0](https://github.com/prefapp/daggerverse/compare/update-claims-features-v1.2.4...update-claims-features-v7.0.0) (2026-12-28)
+
+
+### Miscellaneous Chores
+
+* **hydrate-orchestrator:** release 7.0.0 instead of 6.6.2 ([9b202d8](https://github.com/prefapp/daggerverse/commit/9b202d8583374bb119753a61325dab24c54c45a7))
+
 ## [1.2.4](https://github.com/prefapp/daggerverse/compare/update-claims-features-v1.2.3...update-claims-features-v1.2.4) (2026-12-16)
 
 
