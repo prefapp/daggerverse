@@ -119,12 +119,12 @@ providers:
 ---
 kind: OrgSettingsClaim
 version: "1.0"
-name: github-org-settings
+name: {{ $.Org | lower }}-org-settings
 annotations:
   firestartr.dev/bootstrapped: "true"
 providers:
   github:
-    name: github-org-settings
+    name: {{ $.Org | lower }}-org-settings
     org: {{ $.Org }}
     {{- $.OrgSettingsYAML | trimSuffix "\n" | nindent 4 }}
     actions_variables:

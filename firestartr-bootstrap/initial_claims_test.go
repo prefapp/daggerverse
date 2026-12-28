@@ -89,6 +89,7 @@ func TestInitialClaimsOrgSettingsClaim(t *testing.T) {
 	for {
 		var claim struct {
 			Kind      string `yaml:"kind"`
+			Name      string `yaml:"name"`
 			Providers struct {
 				Github map[string]interface{} `yaml:"github"`
 			} `yaml:"providers"`
@@ -101,8 +102,12 @@ func TestInitialClaimsOrgSettingsClaim(t *testing.T) {
 		if claim.Kind != "OrgSettingsClaim" {
 			continue
 		}
+		if claim.Name != "example-org-org-settings" {
+			t.Fatalf("claim name = %q, want example-org-org-settings", claim.Name)
+		}
 		gh := claim.Providers.Github
 		for key, want := range map[string]interface{}{
+			"name":                                         "example-org-org-settings",
 			"org":                                          "example-org",
 			"billing_email":                                "billing@example.com",
 			"default_repository_permission":                "none",
