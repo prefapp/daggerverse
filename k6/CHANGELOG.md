@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.0.0](https://github.com/prefapp/daggerverse/compare/k6-v2.0.0...k6-v7.0.0) (2026-12-28)
+
+
+### Miscellaneous Chores
+
+* **hydrate-orchestrator:** release 7.0.0 instead of 6.6.2 ([9b202d8](https://github.com/prefapp/daggerverse/commit/9b202d8583374bb119753a61325dab24c54c45a7))
+
 ## [2.0.0](https://github.com/prefapp/daggerverse/compare/k6-v1.3.0...k6-v2.0.0) (2025-03-19)
 
 
