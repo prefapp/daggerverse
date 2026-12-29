@@ -62,12 +62,13 @@ func (m *FirestartrBootstrap) SplitRenderedClaimsInFiles(renderedContent string)
 
 func getPathByKind(kind string) (string, error) {
 	mapKindPath := map[string]string{
-		"ComponentClaim":  "components",
-		"GroupClaim":      "groups",
-		"SystemClaim":     "systems",
-		"DomainClaim":     "domains",
-		"SecretsClaim":    "secrets",
-		"OrgWebhookClaim": "orgwebhooks",
+		"ComponentClaim":   "components",
+		"GroupClaim":       "groups",
+		"SystemClaim":      "systems",
+		"DomainClaim":      "domains",
+		"SecretsClaim":     "secrets",
+		"OrgWebhookClaim":  "orgwebhooks",
+		"OrgSettingsClaim": "orgsettings",
 	}
 
 	if path, ok := mapKindPath[kind]; ok {

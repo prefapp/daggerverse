@@ -291,7 +291,6 @@ func (m *FirestartrBootstrap) SetOrgVariables(
 		}
 	}
 
-	m.SetOrgVariable(ctx, "FIRESTARTR_CLI_VERSION", m.Bootstrap.Firestartr.CliVersion, ghToken)
 	return nil
 }
 
