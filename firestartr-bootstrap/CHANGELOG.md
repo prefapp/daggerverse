@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.7.0](https://github.com/prefapp/daggerverse/compare/firestartr-bootstrap-v1.6.0...firestartr-bootstrap-v1.7.0) (2026-12-29)
+
+
+### Features
+
+* **`firestarter-bootstrap`:** allow `ref` in configuration file ([#535](https://github.com/prefapp/daggerverse/issues/535)) ([20196eb](https://github.com/prefapp/daggerverse/commit/20196eb20d74d59102e261ef1d03d628cb7cbcd0))
+* **`firestartr-bootstrap`:** create orgsettingsclaim during bootstrapping process ([#532](https://github.com/prefapp/daggerverse/issues/532)) ([11dacca](https://github.com/prefapp/daggerverse/commit/11daccaf49e9e771707983095a52d415af0c9b79))
+
 ## [1.6.0](https://github.com/prefapp/daggerverse/compare/firestartr-bootstrap-v1.5.0...firestartr-bootstrap-v1.6.0) (2026-12-23)
 
 
